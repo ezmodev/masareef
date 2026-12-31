@@ -66,6 +66,18 @@ jobs:
           fi
           flutter build apk --release --target-platform android-arm64,android-arm --build-number ${{ github.run_number }}
           mv build/app/outputs/flutter-apk/app-release.apk masareef.apk
+      # A wrong key would break both Google sign-in and updates, so it stops here.
+      - name: Check the signature
+        if: env.KEYSTORE != ''
+        run: |
+          tool=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$tool" verify --print-certs flutter/masareef.apk | tee certs.txt
+          grep -q "SHA-1 digest: bfacac1df734f2761e89d69850e463fd8cb1d208" certs.txt
+      - uses: actions/upload-artifact@v4
+        if: env.KEYSTORE != ''
+        with:
+          name: masareef-apk
+          path: flutter/masareef.apk
       # An APK with another signature could never be updated in place, so only signed ones are given out.
       - name: Publish the APK
         if: github.ref == 'refs/heads/main' && env.KEYSTORE != ''
