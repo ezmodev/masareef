@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'domain.dart';
 import 'look.dart';
+import 'plan.dart';
 import 'reminders.dart';
 import 'store.dart';
 
@@ -501,6 +504,161 @@ class _MoveFormState extends _FormState<MoveForm> {
           out ? 'اتسحب من الادخار' : 'اتضاف للادخار',
         ),
       ),
+    ]);
+  }
+}
+
+/// Sets the month's savings aside, into one of the goals.
+class SaveForm extends StatefulWidget {
+  const SaveForm(this.store, this.amount, {super.key});
+  final Store store;
+  final int amount;
+  @override
+  State<SaveForm> createState() => _SaveFormState();
+}
+
+class _SaveFormState extends _FormState<SaveForm> {
+  @override
+  Store get store => widget.store;
+  late String goal = store.data.goals.firstOrNull?.id ?? '';
+  @override
+  void initState() {
+    super.initState();
+    start('amount', _shown(widget.amount));
+    start('name', 'طوارئ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = parseAmount(text('amount'));
+    final name = text('name').trim();
+    final goals = store.data.goals;
+    return Sheet('ادخار الشهر', [
+      amount('amount', 'هتشيل كام؟', hint: 'هيتخصم من الباقي في الشهر', error: value == null ? _badAmount : ''),
+      if (goals.isEmpty)
+        words('name', 'بتحوّش لإيه؟', error: name == '' ? 'اكتب اسم للهدف' : '')
+      else
+        Labeled('هتشيله فين؟', Chips(value: goal, options: [for (final g in goals) (g.id, g.name)], onChange: (g) => setState(() => goal = g))),
+      footer(
+        () => save(value != null && (goals.isNotEmpty || name != ''), (d) {
+          final move = Payment(id: newId(), amount: value!, date: store.today);
+          return d.change(goals: goal == '' ? d.goals.put(Goal(id: newId(), name: name, moves: [move])) : d.goals.edit(goal, (g) => g.withMoves([...g.moves, move])));
+        }, 'اتضاف للادخار'),
+        text: 'شيلته',
+      ),
+    ]);
+  }
+}
+
+/// How much to save each month. The installments are added to it, and the total then stays the same.
+class PlanForm extends StatefulWidget {
+  const PlanForm(this.store, {super.key});
+  final Store store;
+  @override
+  State<PlanForm> createState() => _PlanFormState();
+}
+
+class _PlanFormState extends _FormState<PlanForm> {
+  @override
+  Store get store => widget.store;
+  late final room = splitFor(store.data, store.today, saving: 0).free;
+  @override
+  void initState() {
+    super.initState();
+    final now = monthOf(store.today);
+    // Half of what is left over is only a starting point to change.
+    start('amount', _shown(store.data.pool > 0 ? savingIn(store.data, now, now) : room > 0 ? room ~/ 2 ~/ 5000 * 5000 : 0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = parseAmount(text('amount'));
+    final split = splitFor(store.data, store.today, saving: value ?? 0);
+    return Sheet('تقسيمة الشهر', [
+      amount(
+        'amount',
+        'هتدخر كام كل شهر؟',
+        error: value == null ? _badAmount : '',
+        hint: split.income == 0
+            ? null
+            : room > 0
+            ? 'بعد الأقساط والبيت بيفضل ${money(room)}'
+            : 'الأقساط والبيت واخدين الدخل كله',
+      ),
+      if (split.income == 0) const Soft('سجّل مرتبك كبند متكرر عشان التقسيمة تطلع من دخلك.', size: 15) else SplitBlocks(split),
+      Soft('${money((value ?? 0) + split.installments)} كل شهر للأقساط والادخار مع بعض. لما قسط يخلص، فلوسه تتحول للادخار.'),
+      footer(
+        () => save(value != null, (d) => d.change(pool: value! + split.installments), 'اتحفظت الخطة'),
+        text: 'امشي على التقسيمة دي',
+        onDelete: store.data.pool == 0 ? null : () => save(true, (d) => d.change(pool: 0), 'اتلغت الخطة'),
+      ),
+    ]);
+  }
+}
+
+/// "Can I buy it?", answered from the numbers in the app.
+class AskForm extends StatefulWidget {
+  const AskForm(this.store, {super.key});
+  final Store store;
+  @override
+  State<AskForm> createState() => _AskFormState();
+}
+
+class _AskFormState extends _FormState<AskForm> {
+  @override
+  Store get store => widget.store;
+  bool monthly = true;
+  @override
+  void initState() {
+    super.initState();
+    start('amount');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final value = parseAmount(text('amount'));
+    final d = store.data;
+    final split = splitFor(d, store.today);
+    final known = split.income > 0;
+    final a = value == null || !known ? null : (monthly ? askInstallment : askCash)(d, store.today, value);
+    final kept = split.saving > 0 ? '، والادخار يفضل ${money(split.saving)} في الشهر' : '';
+    return Sheet('ينفع أشتري؟', [
+      Segments(value: monthly, options: const [(true, 'بالقسط'), (false, 'كاش')], onChange: (v) => setState(() => monthly = v)),
+      amount('amount', monthly ? 'القسط في الشهر' : 'السعر', focus: true),
+      if (!known) const Soft('سجّل مرتبك أو دخلك الأول عشان نقدر نحسبها.', size: 15),
+      if (a != null)
+        Semantics(
+          liveRegion: true,
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: a.verdict == Verdict.yes ? c.discIn : (a.verdict == Verdict.no ? c.discWarn : c.panel), borderRadius: BorderRadius.circular(22)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                T(
+                  switch (a.verdict) {
+                    Verdict.yes => 'ينفع',
+                    Verdict.wait => 'استنى ل${monthName(a.month)}',
+                    Verdict.no => 'مش مناسب دلوقتي',
+                  },
+                  size: 26,
+                  weight: 700,
+                ),
+                T(switch ((a.verdict, monthly)) {
+                  (Verdict.yes, true) => 'يفضلك ${money(a.amount)} في الشهر$kept.',
+                  (Verdict.yes, false) => 'يفضلك ${money(a.amount)} لآخر الشهر، بعد الأقساط والادخار.',
+                  (Verdict.wait, true) => 'دلوقتي بيفضلك ${money(max(0, split.free))} في الشهر بس. وقتها هيكون فيه قسط خلص، ويفضلك ${money(a.amount)}$kept.',
+                  (Verdict.wait, false) => 'لو شلت ${money(split.free)} اللي بيفضلوا كل شهر، تجيبه من غير ما تلمس الادخار.',
+                  (Verdict.no, true) => 'ناقصك ${money(a.amount)} كل شهر، واللي هيخلص من أقساطك في سنتين مش هيغطيه.',
+                  (Verdict.no, false) => 'ناقصك ${money(a.amount)}، واللي بيفضل كل شهر مش هيغطيه في سنتين.',
+                }, size: 15),
+              ],
+            ),
+          ),
+        ),
+      if (a != null) Soft(split.budgeted ? 'محسوبة من دخلك وميزانية البنود والأقساط والادخار.' : 'محسوبة من دخلك ومتوسط مصاريفك والأقساط والادخار. حدد ميزانية للبنود عشان تبقى أدق.', size: 13),
     ]);
   }
 }

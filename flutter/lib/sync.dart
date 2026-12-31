@@ -16,11 +16,13 @@ const _children = {'goals': 'moves', 'installments': 'payments', 'loans': 'payme
 const _lists = ['txs', 'recurring', 'budgets', 'goals', 'gold', 'installments', 'loans'];
 const _price = 'settings${_in}price';
 const _lead = 'settings${_in}lead';
+const _pool = 'settings${_in}pool';
 
 Parts split(AppData d) {
   final parts = <String, Object?>{
     _price: [d.goldPrice, d.goldPriceDate],
     _lead: d.leadDays,
+    _pool: d.pool,
   };
   final json = d.toJson();
   for (final list in _lists) {
@@ -62,7 +64,7 @@ AppData join(Parts parts) {
     }
   }
   final [price, priceDate] = parts[_price] as List? ?? [0, ''];
-  return AppData.fromJson({...json, 'version': 1, 'goldPrice': price, 'goldPriceDate': priceDate, 'leadDays': parts[_lead] ?? 3});
+  return AppData.fromJson({...json, 'version': 1, 'goldPrice': price, 'goldPriceDate': priceDate, 'leadDays': parts[_lead] ?? 3, 'pool': parts[_pool] ?? 0});
 }
 
 /// How many months a recurring entry has written follows from the calendar, so it is not a change the user made.

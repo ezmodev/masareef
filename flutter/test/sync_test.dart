@@ -151,6 +151,12 @@ void main() {
     expect(again.data.txs, isNotEmpty);
   });
 
+  test('the plan reaches the other device', () {
+    final a = Copy(const AppData(pool: 5), stamp({}, changes(const AppData(), const AppData(pool: 5)).keys, 10));
+    expect(const Copy(AppData(), {}).merge(a).data.pool, 5);
+    expect(a.merge(const Copy(AppData(), {})).data.pool, 5);
+  });
+
   test('offline changes are saved and sent later', () async {
     final disk = MemoryDisk();
     final phone = await device(disk);

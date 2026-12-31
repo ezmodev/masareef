@@ -7,10 +7,11 @@ import 'domain.dart';
 import 'entry.dart';
 import 'forms.dart';
 import 'look.dart';
+import 'plan.dart';
 import 'reminders.dart';
 import 'store.dart';
 
-enum Screen { home, list, budget, recurring, installments, loans, savings }
+enum Screen { home, list, plan, budget, recurring, installments, loans, savings }
 
 /// What the screens share: the data, the way to move around, and the two buttons at the top.
 class Shell {
@@ -111,12 +112,15 @@ class HomeScreen extends StatelessWidget {
 
     final (label, figure, why) = switch (plan) {
       _ when !now => (sum.left < 0 ? 'الخارج زاد عن الداخل بـ' : 'فضل معاك من الشهر', sum.left.abs(), null),
-      _ when plan.free < 0 => ('ناقصك', -plan.free, plan.reserved > 0 ? 'عشان تغطي اللي عليك لحد ${dayName(end)}' : 'الخارج زاد عن الداخل الشهر ده'),
+      _ when plan.left < plan.reserved || plan.left < 0 => ('ناقصك', plan.reserved - plan.left, plan.reserved > 0 ? 'عشان تغطي اللي عليك لحد ${dayName(end)}' : 'الخارج زاد عن الداخل الشهر ده'),
+      _ when plan.free < 0 => ('تقدر تصرف النهارده', 0, 'الباقي أقل من ادخار الشهر بـ ${money(-plan.free)}'),
+      _ when plan.leftToday < 0 => ('عدّيت حد النهارده بـ', -plan.leftToday, plan.days < 2 ? null : 'كده الحد من بكرة ${money(plan.perDayFromTomorrow)} في اليوم'),
+      _ when plan.spentToday > 0 => ('لسه تقدر تصرف النهارده', plan.leftToday ~/ 100 * 100, 'من ${money(plan.perDay)}، والباقي متقسم لحد ${dayName(end)}'),
       _ => ('تقدر تصرف النهارده', plan.perDay, plan.free == 0 ? null : 'عشان الـ ${ltr(number(plan.free))} الحرين يكفوك لحد ${dayName(end)}'),
     };
     final parts = [
       ('اتصرف', sum.cashOut - sum.saved, c.spent),
-      ('ادخار', sum.saved, mint),
+      ('ادخار', sum.saved + plan.toSave, mint),
       ('محجوز للي عليك', plan.reserved, goldColor),
       (now ? 'حر' : 'فضل', max(0, plan.free), green),
     ].where((p) => p.$2 > 0).toList();
@@ -156,14 +160,18 @@ class HomeScreen extends StatelessWidget {
                   ),
                   maxLines: 1,
                   softWrap: false,
-                  style: TextStyle(fontSize: 62, height: 1.15, fontWeight: FontWeight.w700, color: plan.free < 0 ? c.bad : null),
+                  style: TextStyle(fontSize: 62, height: 1.15, fontWeight: FontWeight.w700, color: (now ? plan.left < plan.reserved || plan.leftToday < 0 : sum.left < 0) ? c.bad : null),
                 ),
               ),
               if (why != null) Soft(why, size: 15),
             ],
           ),
         ),
-        if (parts.isNotEmpty) _Split(parts),
+        if (now && plan.perDay > 0 && plan.free >= 0) WeekBars(data, today, plan.perDay) else if (parts.isNotEmpty) SplitBar(parts),
+        if (now && plan.toSave > 0 && sum.income > 0) SaveCard(s),
+        if (now)
+          if (budgetAtRisk(data, today) case final b?) _Risk(b, plan.days, () => s.go(Screen.budget)),
+        if (!blank && now) AddRow('ينفع أشتري؟', () => openSheet(context, AskForm(store)), pic: Pic.tag),
         if (!blank)
           Row(
             spacing: 8,
@@ -174,10 +182,11 @@ class HomeScreen extends StatelessWidget {
                   children: [Soft(now ? 'معاك دلوقتي' : 'الداخل ناقص الخارج', size: 15), Amount(sum.left)],
                 ),
               ),
-              Btn('التفاصيل', () => openSheet(context, MonthDetails(data, month)), kind: Kind.link),
+              Btn('التفاصيل', () => openSheet(context, MonthDetails(data, month, parts)), kind: Kind.link),
             ],
           ),
         if (blank) Empty('ابدأ بمرتبك أو أول مصروف', 'سجّل اللي داخل واللي خارج، والتطبيق يقولك تقدر تصرف كام في اليوم.', action: 'سجّل أول حركة', onTap: () => openEntry(context, store)),
+        if (!blank && now && data.pool == 0) AddRow('اعمل خطة ادخار مع الأقساط', () => s.go(Screen.plan), pic: Pic.plan),
         if (now) ..._coming(context),
         if (!blank)
           Column(
@@ -275,6 +284,34 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
+/// A budget that will run out before the month does, said while there is still time.
+class _Risk extends StatelessWidget {
+  const _Risk(this.line, this.days, this.onTap);
+  final BudgetLine line;
+  final int days;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final left = line.amount - line.spent;
+    return Tap(
+      onTap: onTap,
+      radius: 20,
+      color: context.c.discWarn,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 3,
+          children: [
+            T('${line.category}: خلّصت ${ltr('${line.spent * 100 ~/ line.amount}%')} من الميزانية', weight: 600),
+            T(left == 0 ? 'ولسه ${daysText(days)} على آخر الشهر.' : 'باقي ${money(left)} لـ ${daysText(days)}، يعني ${money(left ~/ days ~/ 100 * 100)} في اليوم.', size: 14),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DueCard extends StatelessWidget {
   const _DueCard(this.name, this.date, this.today, this.amount, {this.income = false, this.onTap});
   final String name, date, today;
@@ -307,8 +344,8 @@ class _DueCard extends StatelessWidget {
 }
 
 /// Where the month's money is: one bar, and what each piece means.
-class _Split extends StatelessWidget {
-  const _Split(this.parts);
+class SplitBar extends StatelessWidget {
+  const SplitBar(this.parts, {super.key});
   final List<(String, int, Color)> parts;
   @override
   Widget build(BuildContext context) {
@@ -356,7 +393,8 @@ class _Split extends StatelessWidget {
 
 /// Where the month's "in" and "out" totals come from.
 class MonthDetails extends StatelessWidget {
-  const MonthDetails(this.data, this.month, {super.key});
+  const MonthDetails(this.data, this.month, this.parts, {super.key});
+  final List<(String, int, Color)> parts;
   final AppData data;
   final String month;
   @override
@@ -370,6 +408,7 @@ class MonthDetails extends StatelessWidget {
       ],
     );
     return Sheet(monthName(month), gap: 10, [
+      if (parts.isNotEmpty) SplitBar(parts),
       lines('الداخل', s.cashIn, [('دخل', s.income), ('سلف استلفتها', s.borrowed), ('سلف رجعت ليك', s.repaidToMe), ('من الادخار وبيع الدهب', s.unsaved)]),
       lines('الخارج', s.cashOut, [('مصاريف', s.expenses), ('أقساط', s.installments), ('سلف سدّدتها', s.repaid), ('سلف سلّفتها', s.lent), ('ادخار وشراء دهب', s.saved)]),
       const Soft('سلف الدهب بالجرام مش داخلة في الحساب ده.'),
@@ -466,7 +505,6 @@ class Figure extends StatelessWidget {
 }
 
 // ---------- budget ----------
-Widget _budgetTabs(Shell s, Screen now) => Segments(value: now, options: const [(Screen.budget, 'ميزانية الشهر'), (Screen.recurring, 'البنود المتكررة')], onChange: s.go);
 Widget _debtTabs(Shell s, Screen now, {Color? color}) => Segments(value: now, options: const [(Screen.installments, 'الأقساط'), (Screen.loans, 'السلف')], onChange: s.go, color: color);
 
 class BudgetScreen extends StatelessWidget {
@@ -484,8 +522,8 @@ class BudgetScreen extends StatelessWidget {
     return Scroll(
       children: [
         ...s.banners,
-        Top('الميزانية', end: s.buttons),
-        _budgetTabs(s, Screen.budget),
+        Top('الخطة', end: s.buttons),
+        planTabs(s, Screen.budget),
         if (lines.isEmpty)
           Empty(
             'حدد هتصرف كام في كل بند',
@@ -560,8 +598,8 @@ class RecurringScreen extends StatelessWidget {
         spacing: 14,
         children: [
           ...s.banners,
-          _inset(Top('الميزانية', end: s.buttons), top: 14),
-          _inset(_budgetTabs(s, Screen.recurring)),
+          _inset(Top('الخطة', end: s.buttons), top: 14),
+          _inset(planTabs(s, Screen.recurring)),
           _Calendar(data, today),
         ],
       ),

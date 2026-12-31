@@ -77,6 +77,7 @@ String grams(int mg) => '${ltr(gramsNumber(mg))} جم';
 String amountText(int amount, int karat) => karat == 0 ? money(amount) : grams(amount);
 
 String monthName(String month) => '${_months[int.parse(month.substring(5, 7)) - 1]} ${month.substring(0, 4)}';
+String monthShort(String month) => _months[int.parse(month.substring(5, 7)) - 1];
 String dayName(String day) => '${int.parse(day.substring(8))} ${_months[int.parse(day.substring(5, 7)) - 1]}';
 String dayFull(String day) => '${dayName(day)} ${day.substring(0, 4)}';
 
@@ -101,6 +102,7 @@ enum Pic {
   home('M4 11l8-7 8 7v9h-5v-6H9v6H4z'),
   budget('M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4'),
   debts('M12 4v16M8 20h8M5 7h14M5 7l-3 7a3.2 3.2 0 006 0zM19 7l-3 7a3.2 3.2 0 006 0z'),
+  plan('M5 20V13M12 20V9M19 20V4'),
   save('M5 16l2-6h10l2 6zM2 21l1.5-5h7L12 21zM12 21l1.5-5h7L22 21z'),
   plus('M12 5v14M5 12h14'),
   bell('M6 17V11a6 6 0 1112 0v6l2 2H4zM10 21h4'),
@@ -319,8 +321,9 @@ class Round extends StatelessWidget {
 }
 
 class AddRow extends StatelessWidget {
-  const AddRow(this.text, this.onTap, {super.key});
+  const AddRow(this.text, this.onTap, {super.key, this.pic = Pic.plus});
   final String text;
+  final Pic pic;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Tap(
@@ -333,7 +336,7 @@ class AddRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         spacing: 6,
         children: [
-          PicIcon(Pic.plus, color: context.c.blue),
+          PicIcon(pic, color: context.c.blue),
           Flexible(child: T(text, weight: 600, color: context.c.blue)),
         ],
       ),
