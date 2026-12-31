@@ -8,6 +8,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', (e) => {
   const { request } = e
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return
+  if (request.url.startsWith(new URL('./app/', self.registration.scope).href)) return // the Flutter version looks after itself
   const save = (res) => {
     if (!res.ok) return res
     const copy = res.clone()
