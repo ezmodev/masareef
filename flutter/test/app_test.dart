@@ -63,7 +63,7 @@ void main() {
     expect(find.textContaining('عدّيت ميزانية مواصلات'), findsOneWidget);
     expect(monthSummary(store.data, '2026-02').left, 884950);
     expect(find.textContaining('8,849.50'), findsWidgets);
-    expect(find.textContaining('465'), findsOneWidget); // a day, for 19 days
+    expect(find.textContaining('322'), findsOneWidget); // of 473 a day for 19 days, after 150.50
     await tap(t, 'تراجع');
     expect(store.data.txs.length, 1);
   });
@@ -98,6 +98,30 @@ void main() {
     expect((loan.karat, loan.amount, loan.mine), (21, 4250, true));
   });
 
+  testWidgets('a plan keeps the savings back, and answers before buying', (t) async {
+    await open(t, sample: true);
+    await tap(t, 'الخطة');
+    await tap(t, 'اعمل خطتك');
+    await t.enterText(find.byType(TextField), '2500');
+    await tap(t, 'امشي على التقسيمة دي');
+    expect(store.data.pool, 465000);
+    await tap(t, label('شيلت ادخار الشهر')); // 2,000 of the 2,500 is already saved
+    await tap(t, 'شيلته', last: true);
+    expect(store.data.goals.first.moves.last.amount, 50000);
+    expect(planFor(store.data, store.today).toSave, 0);
+
+    await t.pump(const Duration(seconds: 7)); // the message covers the button
+    await t.pumpAndSettle();
+    await tap(t, 'ينفع أشتري؟');
+    await t.enterText(find.byType(TextField), '1500');
+    await t.pumpAndSettle();
+    expect(find.text('استنى ليوليو 2026'), findsOneWidget);
+    await tap(t, 'كاش');
+    await t.enterText(find.byType(TextField), '100');
+    await t.pumpAndSettle();
+    expect(find.text('ينفع'), findsOneWidget);
+  });
+
   testWidgets('connecting Drive from the settings sends the data', (t) async {
     await open(t, sample: true);
     await tap(t, label('الإعدادات'));
@@ -116,8 +140,10 @@ void main() {
   for (final (size, text) in [(const Size(320, 568), 1.35), (const Size(1200, 800), 1.0)]) {
     testWidgets('every screen fits ${size.width.toInt()} wide with text at $text', (t) async {
       await open(t, sample: true, size: size, text: text);
-      for (final name in ['كل الحركات', 'الميزانية', 'البنود المتكررة', 'عليك وليك', 'السلف', 'الادخار', 'الرئيسية']) {
-        await tap(t, name, last: name == 'الرئيسية' || name == 'الميزانية');
+      store.update((d) => d.change(pool: 415000));
+      await t.pumpAndSettle();
+      for (final name in ['كل الحركات', 'الخطة', 'الميزانية', 'المتكررة', 'عليك وليك', 'السلف', 'الادخار', 'الرئيسية']) {
+        await tap(t, name, last: name == 'الرئيسية');
       }
       for (final name in ['التنبيهات', 'الإعدادات']) {
         await tap(t, find.bySemanticsLabel(RegExp('^$name')));

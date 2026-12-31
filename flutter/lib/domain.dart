@@ -182,7 +182,7 @@ class GoldItem implements Entry {
 class AppData {
   const AppData({
     this.txs = const [], this.recurring = const [], this.budgets = const [], this.goals = const [], this.gold = const [], //
-    this.installments = const [], this.loans = const [], this.goldPrice = 0, this.goldPriceDate = '', this.leadDays = 3,
+    this.installments = const [], this.loans = const [], this.goldPrice = 0, this.goldPriceDate = '', this.leadDays = 3, this.pool = 0,
   });
 
   /// Throws when any record is unsound, so data is never partly read.
@@ -207,6 +207,7 @@ class AppData {
         goldPrice: _whole(j['goldPrice']),
         goldPriceDate: j['goldPriceDate'] == '' ? '' : _day(j['goldPriceDate']),
         leadDays: _whole(j['leadDays'], 30),
+        pool: _whole(j['pool'] ?? 0), // missing in copies made before the plan existed
       );
     } on TypeError {
       throw const FormatException('not masareef data');
@@ -223,10 +224,11 @@ class AppData {
   final int goldPrice; // one gram of 21 karat, 0 until the user enters it
   final String goldPriceDate;
   final int leadDays; // how early to remind
+  final int pool; // set aside every month for installments and savings together, 0 until there is a plan
 
   AppData change({
     List<Tx>? txs, List<Recurring>? recurring, List<Budget>? budgets, List<Goal>? goals, List<GoldItem>? gold, //
-    List<Installment>? installments, List<Loan>? loans, int? goldPrice, String? goldPriceDate, int? leadDays,
+    List<Installment>? installments, List<Loan>? loans, int? goldPrice, String? goldPriceDate, int? leadDays, int? pool,
   }) => AppData(
     txs: txs ?? this.txs,
     recurring: recurring ?? this.recurring,
@@ -238,6 +240,7 @@ class AppData {
     goldPrice: goldPrice ?? this.goldPrice,
     goldPriceDate: goldPriceDate ?? this.goldPriceDate,
     leadDays: leadDays ?? this.leadDays,
+    pool: pool ?? this.pool,
   );
 
   bool get isEmpty => [txs, recurring, budgets, goals, gold, installments, loans].every((l) => l.isEmpty);
@@ -251,6 +254,7 @@ class AppData {
     'goldPrice': goldPrice,
     'goldPriceDate': goldPriceDate,
     'leadDays': leadDays,
+    'pool': pool,
   };
 }
 
@@ -473,22 +477,127 @@ List<(Recurring, String)> comingExpenses(AppData d, String until) => [
 ];
 
 class Plan {
-  Plan(this.left, this.reserved, this.days);
+  Plan(this.left, this.reserved, this.days, {this.toSave = 0, this.spentToday = 0});
   final int left; // what remains of the month's money now
   final int reserved; // what must still be paid before the month ends
+  final int toSave; // what the month's savings still lack
   final int days; // until the end of the month, today included
-  int get free => left - reserved;
+  final int spentToday;
+  int get free => left - reserved - toSave;
 
-  /// Whole pounds, rounded down so it never promises more than there is.
-  int get perDay => free <= 0 ? 0 : free ~/ days ~/ 100 * 100;
+  /// The limit the day started with. Whole pounds, rounded down so it never promises more than there is.
+  int get perDay => _pounds(max(0, free + spentToday) ~/ days);
+  int get leftToday => perDay - spentToday;
+  int get perDayFromTomorrow => days < 2 ? 0 : _pounds(max(0, free) ~/ (days - 1));
 }
+
+int _pounds(int piastres) => piastres ~/ 100 * 100;
 
 /// Money others owe the user is not counted before it arrives, and gold owed is not money.
 Plan planFor(AppData d, String today) {
   final month = monthOf(today);
   final end = monthEnd(month);
   final coming = comingExpenses(d, end).fold(0, (a, x) => a + x.$1.amount);
-  return Plan(monthSummary(d, month).left, owedTotal(duesUntil(d, end)) + coming, daysBetween(today, end) + 1);
+  final s = monthSummary(d, month);
+  return Plan(
+    s.left,
+    owedTotal(duesUntil(d, end)) + coming,
+    daysBetween(today, end) + 1,
+    toSave: max(0, savingIn(d, month, month) - max(0, s.saved - s.unsaved)),
+    spentToday: spentOn(d, today),
+  );
+}
+
+/// Spending the user chose that day. Recurring entries were already kept back, so they are left out.
+int spentOn(AppData d, String day) {
+  final written = {for (final r in d.recurring) '${r.id}-$day'};
+  return d.txs.where((t) => !t.income && t.date == day && !written.contains(t.id)).fold(0, (a, t) => a + t.amount);
+}
+
+// ---------- the plan: when an installment ends, its money becomes savings ----------
+int _monthsFrom(String a, String b) => (int.parse(b.substring(0, 4)) - int.parse(a.substring(0, 4))) * 12 + int.parse(b.substring(5, 7)) - int.parse(a.substring(5, 7));
+
+/// Installments that fall in [month], seen from the month [now]. Later ones already paid no longer count.
+int installmentsIn(AppData d, String month, String now) => d.installments.fold(0, (a, i) {
+  final n = _monthsFrom(i.firstDue, month);
+  return n >= 0 && n < i.count && (n >= i.paid || month.compareTo(now) <= 0) ? a + i.amount : a;
+});
+
+/// What the plan saves in [month]: whatever the installments leave of the monthly amount.
+int savingIn(AppData d, String month, String now) => d.pool == 0 ? 0 : max(0, d.pool - installmentsIn(d, month, now));
+
+/// Where a usual month's income goes.
+class MonthSplit {
+  MonthSplit(this.income, this.installments, this.saving, this.home, {required this.budgeted});
+  final int income, installments, saving, home;
+  final bool budgeted; // home comes from the budgets; otherwise from past spending
+  int get free => income - installments - saving - home;
+}
+
+MonthSplit splitFor(AppData d, String today, {int? saving}) {
+  final now = monthOf(today);
+  final last = shiftMonth(now, -1);
+  int income(String month) => monthSummary(d, month).income;
+  final fixed = d.recurring.where((r) => r.income).fold(0, (a, r) => a + r.amount);
+  final int home;
+  if (d.budgets.isNotEmpty) {
+    final named = {for (final b in d.budgets) b.category};
+    home = d.budgets.fold(0, (a, b) => a + b.amount) + d.recurring.where((r) => !r.income && !named.contains(r.category)).fold(0, (a, r) => a + r.amount);
+  } else {
+    final past = [for (var n = 1; n <= 3; n++) monthSummary(d, shiftMonth(now, -n)).expenses].where((x) => x > 0).toList();
+    home = past.isEmpty ? monthSummary(d, now).expenses : _pounds(past.fold(0, (a, x) => a + x) ~/ past.length);
+  }
+  return MonthSplit(
+    fixed > 0 ? fixed : (income(last) > 0 ? income(last) : income(now)),
+    installmentsIn(d, now, now),
+    saving ?? savingIn(d, now, now),
+    home,
+    budgeted: d.budgets.isNotEmpty,
+  );
+}
+
+enum Verdict { yes, wait, no }
+
+class Answer {
+  Answer(this.verdict, this.amount, [this.month = '']);
+  final Verdict verdict;
+  final int amount; // what stays each month (or this month, for cash), or what is missing when the answer is no
+  final String month; // when to wait until
+}
+
+/// A new installment. It may use the money of installments that end, but never lowers today's savings.
+Answer askInstallment(AppData d, String today, int amount) {
+  final now = monthOf(today);
+  final free = splitFor(d, today).free;
+  final due = installmentsIn(d, now, now);
+  for (var n = 0; n <= 24; n++) {
+    final month = shiftMonth(now, n);
+    final room = free + due - installmentsIn(d, month, now) - amount;
+    if (room >= 0) return n == 0 ? Answer(Verdict.yes, room) : Answer(Verdict.wait, room, month);
+  }
+  return Answer(Verdict.no, amount - free);
+}
+
+/// Paying at once, from what is free this month and then from what each month leaves.
+Answer askCash(AppData d, String today, int amount) {
+  final now = max(0, planFor(d, today).free);
+  if (amount <= now) return Answer(Verdict.yes, now - amount);
+  final monthly = splitFor(d, today).free;
+  final missing = amount - now;
+  if (monthly <= 0) return Answer(Verdict.no, missing);
+  final months = (missing / monthly).ceil();
+  return months <= 24 ? Answer(Verdict.wait, now + monthly * months - amount, shiftMonth(monthOf(today), months)) : Answer(Verdict.no, missing);
+}
+
+/// The budget closest to running out too early, or null. Bills paid once a month are not a pace.
+BudgetLine? budgetAtRisk(AppData d, String today) {
+  final month = monthOf(today);
+  final day = int.parse(today.substring(8)), days = int.parse(monthEnd(month).substring(8));
+  final risky = budgetLines(d, month).where((b) {
+    final times = d.txs.where((t) => !t.income && t.category == b.category && t.date.startsWith(month)).length;
+    return !b.over && times > 1 && b.spent * 10 >= b.amount * 8 && b.spent * days > b.amount * day;
+  }).toList()..sort((a, b) => (b.spent / b.amount).compareTo(a.spent / a.amount));
+  return risky.firstOrNull;
 }
 
 // ---------- alerts ----------

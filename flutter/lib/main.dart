@@ -11,6 +11,7 @@ import 'domain.dart';
 import 'entry.dart';
 import 'look.dart';
 import 'panels.dart';
+import 'plan.dart';
 import 'reminders.dart';
 import 'screens.dart';
 import 'store.dart';
@@ -178,6 +179,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               child: switch (screen) {
                 Screen.home => HomeScreen(shell),
                 Screen.list => ListScreen(shell),
+                Screen.plan => PlanScreen(shell),
                 Screen.budget => BudgetScreen(shell),
                 Screen.recurring => RecurringScreen(shell),
                 Screen.installments => InstallmentsScreen(shell),
@@ -195,7 +197,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget _bar(BuildContext context) {
     final c = context.c;
     Widget tab(Screen to, Screen also, String label, Pic pic) {
-      final on = screen == to || screen == also;
+      final on = screen == to || screen == also || (to == Screen.plan && screen == Screen.recurring);
       final color = on ? c.blue : c.soft;
       return Expanded(
         child: Tap(
@@ -227,7 +229,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       child: Row(
         children: [
           tab(Screen.home, Screen.list, 'الرئيسية', Pic.home),
-          tab(Screen.budget, Screen.recurring, 'الميزانية', Pic.budget),
+          tab(Screen.plan, Screen.budget, 'الخطة', Pic.plan),
           Expanded(
             child: Center(
               heightFactor: 1,
