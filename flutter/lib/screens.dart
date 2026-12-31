@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'art.dart';
@@ -23,8 +25,6 @@ class Shell {
   AppData get data => store.data;
   String get today => store.today;
 }
-
-String _percent(int spent, int max) => '${(spent / max * 100).round()}%';
 
 /// Newest day first, and within a day the last one added first.
 List<Tx> _newestFirst(Iterable<Tx> txs) {
@@ -97,136 +97,121 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Shell(:data, :today, :month, :store) = s;
+    final c = context.c;
     final sum = monthSummary(data, month);
-    // Late in the month the list reaches into the next one, so a payment due tomorrow is never hidden.
-    final nextWeek = addDays(today, 7);
+    final now = month == monthOf(today);
+    final plan = now ? planFor(data, today) : Plan(sum.left, 0, 1);
     final end = monthEnd(month);
-    final dues = month == monthOf(today) ? duesUntil(data, nextWeek.compareTo(end) > 0 ? nextWeek : end) : <Due>[];
-    final owed = owedTotal(dues);
     // The five biggest budgets, in the order the user added them, so a row keeps its place all month.
     final order = {for (final (i, b) in data.budgets.indexed) b.category: i};
     final top = ([...data.budgets]..sort((a, b) => a.amount != b.amount ? b.amount.compareTo(a.amount) : order[a.category]! - order[b.category]!)).take(5).map((b) => b.category).toSet();
-    final rows = budgetLines(data, month).where((b) => top.contains(b.category)).toList();
+    final budgets = budgetLines(data, month).where((b) => top.contains(b.category));
     final recent = _newestFirst(data.txs.where((t) => t.date.startsWith(month))).take(5);
     final blank = data.txs.isEmpty && data.installments.isEmpty && data.loans.isEmpty;
-    final left = number(sum.left.abs());
-    final paidOnce = <String>{};
 
-    Widget figure(String label, int value, CrossAxisAlignment align) => Column(
-      crossAxisAlignment: align,
-      children: [T(label, size: 14), T(ltr(number(value)), size: 20, weight: 600)],
-    );
+    final (label, figure, why) = switch (plan) {
+      _ when !now => (sum.left < 0 ? 'الخارج زاد عن الداخل بـ' : 'فضل معاك من الشهر', sum.left.abs(), null),
+      _ when plan.free < 0 => ('ناقصك', -plan.free, plan.reserved > 0 ? 'عشان تغطي اللي عليك لحد ${dayName(end)}' : 'الخارج زاد عن الداخل الشهر ده'),
+      _ => ('تقدر تصرف النهارده', plan.perDay, plan.free == 0 ? null : 'عشان الـ ${ltr(number(plan.free))} الحرين يكفوك لحد ${dayName(end)}'),
+    };
+    final parts = [
+      ('اتصرف', sum.cashOut - sum.saved, c.spent),
+      ('ادخار', sum.saved, mint),
+      ('محجوز للي عليك', plan.reserved, goldColor),
+      (now ? 'حر' : 'فضل', max(0, plan.free), green),
+    ].where((p) => p.$2 > 0).toList();
 
     return Scroll(
-      color: brand,
-      hero: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ...s.banners,
-          TopArea(
-            color: brand,
-            children: [
-              _inset(Top('مصاريف', end: s.buttons), top: 14),
-              MonthPicker(s),
-              Tap(
-                onTap: () => openSheet(context, MonthDetails(data, month)),
-                label: 'الداخل ${money(sum.cashIn)}، الخارج ${money(sum.cashOut)}. اعرض التفاصيل',
-                radius: 0,
-                child: _inset(
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [figure('داخل', sum.cashIn, CrossAxisAlignment.start), figure('خارج', sum.cashOut, CrossAxisAlignment.end)],
+      hero: s.banners.isEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: s.banners),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Transform.translate(offset: const Offset(12, 0), child: Round(Pic.prev, 'الشهر اللي قبله', () => s.setMonth(shiftMonth(month, -1)))),
+                  Flexible(
+                    child: Semantics(header: true, child: T(monthName(month), size: 19, weight: 600, lines: 1)),
                   ),
+                  Round(Pic.next, 'الشهر اللي بعده', () => s.setMonth(shiftMonth(month, 1))),
+                ],
+              ),
+            ),
+            for (final b in s.buttons) Transform.translate(offset: const Offset(-10, 0), child: b),
+          ],
+        ),
+        MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Soft(label, size: 16),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: ltr(number(figure))),
+                      const TextSpan(text: ' جنيه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500)),
+                    ],
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(fontSize: 62, height: 1.15, fontWeight: FontWeight.w700, color: plan.free < 0 ? c.bad : null),
                 ),
               ),
-              const SizedBox(height: 14),
-              LayoutBuilder(
-                builder: (context, space) => Stack(
-                  children: [
-                    Collar(
-                      [for (final r in rows) (r.spent, r.amount)],
-                      label: rows.isEmpty ? 'قلادة لسه من غير ألوان، بتتلون لما تحدد ميزانية' : rows.map((r) => '${r.category}: اتصرف ${_percent(r.spent, r.amount)} من الميزانية').join('، '),
-                    ),
-                    Positioned(
-                      top: space.maxWidth * 346 / 390 * 0.19,
-                      left: space.maxWidth * 0.22,
-                      right: space.maxWidth * 0.22,
-                      child: MergeSemantics(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            children: [
-                              T(sum.left < 0 ? 'ناقصك' : 'الباقي معاك', size: 15),
-                              T(ltr(left), size: left.length > 7 ? 38 : 54, height: 1.15, weight: 700, lines: 1),
-                              const T('جنيه', size: 15),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              if (why != null) Soft(why, size: 15),
             ],
           ),
-          Tap(
-            onTap: () => s.go(Screen.budget),
-            color: context.c.panel,
-            radius: 0,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-              child: rows.isEmpty
-                  ? SizedBox(
-                      height: 54,
-                      child: Center(child: T('حدد ميزانية لكل بند عشان القلادة تتلون', size: 15, weight: 600, color: context.c.blue)),
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final (i, r) in rows.indexed)
-                          Expanded(
-                            child: Column(
-                              spacing: 2,
-                              children: [
-                                Container(
-                                  width: 20,
-                                  height: 9,
-                                  margin: const EdgeInsets.only(bottom: 2),
-                                  decoration: BoxDecoration(color: rowColor(i, r.over), borderRadius: BorderRadius.circular(4)),
-                                ),
-                                T(r.category, size: 13, lines: 1),
-                                T(ltr(_percent(r.spent, r.amount)), size: 15, weight: 600, color: r.over ? context.c.bad : null),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
+        ),
+        if (parts.isNotEmpty) _Split(parts),
+        if (!blank)
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  children: [Soft(now ? 'معاك دلوقتي' : 'الداخل ناقص الخارج', size: 15), Amount(sum.left)],
+                ),
+              ),
+              Btn('التفاصيل', () => openSheet(context, MonthDetails(data, month)), kind: Kind.link),
+            ],
           ),
-        ],
-      ),
-      children: [
-        if (blank) Empty('ابدأ بمرتبك أو أول مصروف', 'سجّل اللي داخل واللي خارج، وهتشوف الباقي معاك فوق.', action: 'سجّل أول حركة', onTap: () => openEntry(context, store)),
-        if (dues.isNotEmpty)
+        if (blank) Empty('ابدأ بمرتبك أو أول مصروف', 'سجّل اللي داخل واللي خارج، والتطبيق يقولك تقدر تصرف كام في اليوم.', action: 'سجّل أول حركة', onTap: () => openEntry(context, store)),
+        if (now) ..._coming(context),
+        if (!blank)
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Heading('جاي عليك', end: owed > 0 ? Amount(owed, size: 18) : null),
-              Rows([
-                for (final d in dues)
-                  Line(
-                    disc: Disc(
-                      d.kind == DueKind.installment ? Pic.phone : (d.karat != 0 ? Pic.save : Pic.person),
-                      tone: d.karat != 0 ? Tone.gold : (d.kind == DueKind.lent ? Tone.income : Tone.plain),
+              Heading('الميزانية', end: budgets.isEmpty ? null : Btn('كل البنود', () => s.go(Screen.budget), kind: Kind.link)),
+              if (budgets.isEmpty)
+                AddRow('حدد ميزانية لكل بند', () => s.go(Screen.budget))
+              else
+                Rows([
+                  for (final b in budgets)
+                    Tap(
+                      onTap: () => s.go(Screen.budget),
+                      radius: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        child: Column(
+                          spacing: 8,
+                          children: [
+                            Row(
+                              spacing: 10,
+                              children: [
+                                PicIcon(categoryPic(b.category), size: 20),
+                                Expanded(child: T(b.category, size: 15)),
+                                T(ltr(number(b.spent)), size: 15, weight: 600, color: b.over ? c.bad : null),
+                                Soft('من ${ltr(number(b.amount))}'),
+                              ],
+                            ),
+                            Meter(b.spent, b.amount, color: b.over ? coral : green),
+                          ],
+                        ),
+                      ),
                     ),
-                    title: dueName(d),
-                    detail: '${dayName(d.date)}، ${whenText(daysBetween(today, d.date))}',
-                    late: daysBetween(today, d.date) <= 2,
-                    end: Amount(d.amount, karat: d.karat),
-                    // Installments are paid in order, so only the oldest one opens the payment form.
-                    onTap: paidOnce.add(d.id) ? () => openPayment(context, store, d) : null,
-                  ),
-              ]),
+                ]),
             ],
           ),
         if (!blank)
@@ -237,6 +222,133 @@ class HomeScreen extends StatelessWidget {
               if (recent.isEmpty) Soft('مفيش حركات في ${monthName(month)}.', size: 16) else Rows([for (final t in recent) TxLine(store, t)]),
             ],
           ),
+      ],
+    );
+  }
+
+  /// What must be paid or will arrive soon, as a strip of cards.
+  List<Widget> _coming(BuildContext context) {
+    final Shell(:data, :today, :store) = s;
+    // Late in the month the list reaches into the next one, so a payment due tomorrow is never hidden.
+    final nextWeek = addDays(today, 7);
+    final month = monthEnd(monthOf(today));
+    final until = nextWeek.compareTo(month) > 0 ? nextWeek : month;
+    final dues = duesUntil(data, until);
+    final rules = comingExpenses(data, until);
+    final opened = <String>{};
+    final cards = <(String, Widget)>[
+      for (final d in dues)
+        // Installments are paid in order, so only the oldest one opens the payment form.
+        (d.date, _DueCard(dueName(d), d.date, today, Amount(d.amount, karat: d.karat, size: 17), income: d.kind == DueKind.lent, onTap: opened.add(d.id) ? () => openPayment(context, store, d) : null)),
+      for (final (r, date) in rules)
+        (date, _DueCard(r.note == '' ? r.category : r.note, date, today, Amount(r.amount, size: 17), onTap: () => openSheet(context, RecurringForm(store, r)))),
+    ];
+    if (cards.isEmpty) return const [];
+    final order = {for (final (i, x) in cards.indexed) x.$2: i};
+    cards.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : order[a.$2]! - order[b.$2]!);
+    final int total = owedTotal(dues) + rules.fold(0, (a, x) => a + x.$1.amount);
+    return [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          Heading('جاي عليك', end: total > 0 ? Amount(total, size: 17) : null),
+          LayoutBuilder(
+            builder: (context, space) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [
+                    // With more than three, part of the next card shows that the strip scrolls.
+                    for (final (_, card) in cards) SizedBox(width: cards.length > 3 ? 124 : max(108, (space.maxWidth - 10 * (cards.length - 1)) / cards.length), child: card),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+}
+
+class _DueCard extends StatelessWidget {
+  const _DueCard(this.name, this.date, this.today, this.amount, {this.income = false, this.onTap});
+  final String name, date, today;
+  final Widget amount;
+  final bool income;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final days = daysBetween(today, date);
+    return Tap(
+      onTap: onTap,
+      radius: 18,
+      color: income ? c.discIn : c.panel,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          spacing: 3,
+          children: [
+            T(name, size: 13, lines: 2),
+            FittedBox(fit: BoxFit.scaleDown, child: amount),
+            T(days.abs() <= 3 || days < 0 ? whenText(days) : dayName(date), size: 13, color: days <= 2 && !income ? c.bad : c.soft),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the month's money is: one bar, and what each piece means.
+class _Split extends StatelessWidget {
+  const _Split(this.parts);
+  final List<(String, int, Color)> parts;
+  @override
+  Widget build(BuildContext context) {
+    final total = parts.fold(0, (a, p) => a + p.$2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        ExcludeSemantics(
+          child: Row(
+            spacing: 4,
+            children: [
+              for (final (_, value, color) in parts)
+                Expanded(
+                  // A small part still gets a visible piece.
+                  flex: max(30, value * 1000 ~/ total),
+                  child: Container(
+                    height: 34,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Wrap(
+          spacing: 20,
+          runSpacing: 6,
+          children: [
+            for (final (name, value, color) in parts)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 7,
+                children: [
+                  Container(width: 11, height: 11, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4))),
+                  T(name, size: 14),
+                  T(ltr(number(value)), size: 14, weight: 600),
+                ],
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -314,7 +426,7 @@ class _ListScreenState extends State<ListScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Heading('الفلوس راحت فين'),
-                for (final (name, value) in cats) ...[Pair(name, Amount(value, size: 15)), Strand(value, cats.first.$2, color: turq, tall: 12)],
+                for (final (name, value) in cats) ...[Pair(name, Amount(value, size: 15)), Meter(value, cats.first.$2)],
               ],
             ),
         ],
@@ -377,7 +489,7 @@ class BudgetScreen extends StatelessWidget {
         if (lines.isEmpty)
           Empty(
             'حدد هتصرف كام في كل بند',
-            'اختار البند وأقصى مبلغ ليه في الشهر، والخرز يوريك وصلت لفين وينبهك لو عدّيت.',
+            'اختار البند وأقصى مبلغ ليه في الشهر، والتطبيق يوريك وصلت لفين وينبهك لو عدّيت.',
             action: 'أول ميزانية',
             onTap: () => openSheet(context, BudgetForm(store)),
           )
@@ -418,7 +530,7 @@ class BudgetScreen extends StatelessWidget {
                               Soft('من ${ltr(number(b.amount))}'),
                             ],
                           ),
-                          Strand(b.spent, b.amount, color: b.over ? coral : [turq, goldColor, c.blue][i % 3]),
+                          Meter(b.spent, b.amount, color: b.over ? coral : green),
                         ],
                       ),
                     ),
@@ -511,8 +623,8 @@ class _Calendar extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           border: date == today ? Border.all(color: Colors.white, width: 2) : null,
-          color: i ? turq : (o ? goldColor : null),
-          gradient: i && o ? const LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [turq, turq, goldColor, goldColor], stops: [0, .5, .5, 1]) : null,
+          color: i ? mint : (o ? goldColor : null),
+          gradient: i && o ? const LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [mint, mint, goldColor, goldColor], stops: [0, .5, .5, 1]) : null,
         ),
         child: T('$n', size: 15, weight: marked ? 700 : 400, color: marked ? night : Colors.white),
       );
@@ -536,7 +648,7 @@ class _Calendar extends StatelessWidget {
             spacing: 10,
             children: [
               Expanded(child: T(monthName(month), size: 18, weight: 700, color: Colors.white)),
-              key(turq, 'داخل'),
+              key(mint, 'داخل'),
               key(goldColor, 'خارج'),
             ],
           ),
@@ -547,7 +659,7 @@ class _Calendar extends StatelessWidget {
                 Row(
                   children: [
                     for (final d in const ['سبت', 'حد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة'])
-                      Expanded(child: T(d, size: 13, color: const Color(0xffcfd5ff), align: TextAlign.center)),
+                      Expanded(child: T(d, size: 13, color: const Color(0xffc9dbd3), align: TextAlign.center)),
                   ],
                 ),
                 for (var week = 0; week * 7 < blanks + days; week++)
@@ -630,7 +742,7 @@ class InstallmentsScreen extends StatelessWidget {
     final done = data.installments.where((i) => !i.open).toList();
     final last = open.map((i) => i.due(i.count - 1)).fold('', (a, b) => b.compareTo(a) > 0 ? b : a);
 
-    Widget card(int index, Installment i) {
+    Widget card(Installment i) {
       final next = i.open ? i.due(i.paid) : today;
       final days = daysBetween(today, next);
       return _Card([
@@ -647,7 +759,7 @@ class InstallmentsScreen extends StatelessWidget {
             ],
           ),
         ),
-        Strand(i.paid, i.count, count: i.count, color: index.isOdd ? turq : goldColor, tall: 28),
+        Meter(i.paid, i.count, count: i.count, tall: 14),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           children: [Soft('اتدفع ${i.paid} من ${i.count}'), Soft(i.open ? 'باقي ${money(i.left)}' : 'خلص كله')],
@@ -672,7 +784,7 @@ class InstallmentsScreen extends StatelessWidget {
         _debtTabs(s, Screen.installments),
         if (data.installments.isEmpty)
           Empty(
-            'كل قسط عقد خرز',
+            'تابع أقساطك من غير حساب',
             'ضيف القسط مرة واحدة، والتطبيق يحسب المواعيد والباقي وينبهك قبل كل معاد.',
             action: 'أول قسط',
             onTap: () => openSheet(context, InstallmentForm(store, reminders)),
@@ -683,10 +795,10 @@ class InstallmentsScreen extends StatelessWidget {
               '${ltr(number(open.fold(0, (a, i) => a + i.amount)))} كل شهر',
               'آخر قسط ${monthName(monthOf(last))}',
             ]),
-          for (final (n, i) in open.indexed) KeyedSubtree(key: ValueKey(i.id), child: card(n, i)),
+          for (final i in open) KeyedSubtree(key: ValueKey(i.id), child: card(i)),
           AddRow('قسط جديد', () => openSheet(context, InstallmentForm(store, reminders))),
           if (done.isNotEmpty) const Heading('أقساط خلصت'),
-          for (final (n, i) in done.indexed) KeyedSubtree(key: ValueKey(i.id), child: card(n, i)),
+          for (final i in done) KeyedSubtree(key: ValueKey(i.id), child: card(i)),
         ],
       ],
     );
@@ -728,7 +840,7 @@ class _LoansScreenState extends State<LoansScreen> {
         onTap: () => setState(() => mine = v),
         selected: v == mine,
         radius: 16,
-        color: v == mine ? goldColor : const Color(0xff3545bb),
+        color: v == mine ? goldColor : const Color(0xff27493e),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           child: DefaultTextStyle.merge(
@@ -885,7 +997,7 @@ class SavingsScreen extends StatelessWidget {
                     if (g.target > 0) Soft('من ${ltr(number(g.target))}', size: 13),
                   ],
                 ),
-                if (g.target > 0) Strand(g.saved, g.target, count: 10, color: turq, tall: 30),
+                if (g.target > 0) Meter(g.saved, g.target, tall: 8),
               ],
             ),
           ),
@@ -903,13 +1015,13 @@ class SavingsScreen extends StatelessWidget {
     );
 
     return Scroll(
-      color: seaTeal,
+      color: mint,
       hero: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...s.banners,
           TopArea(
-            color: seaTeal,
+            color: mint,
             ink: night,
             children: [
               _inset(Top('الادخار', end: s.buttons), top: 14),

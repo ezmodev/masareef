@@ -464,6 +464,33 @@ List<Due> duesUntil(AppData d, String until) {
 
 int owedTotal(List<Due> dues) => dues.where((x) => x.kind != DueKind.lent && x.karat == 0).fold(0, (a, x) => a + x.amount);
 
+// ---------- what is free to spend ----------
+/// Recurring expenses that will still be written by [until], with their day.
+List<(Recurring, String)> comingExpenses(AppData d, String until) => [
+  for (final r in d.recurring)
+    if (!r.income)
+      for (var n = r.done; addMonths(r.start, n).compareTo(until) <= 0; n++) (r, addMonths(r.start, n)),
+];
+
+class Plan {
+  Plan(this.left, this.reserved, this.days);
+  final int left; // what remains of the month's money now
+  final int reserved; // what must still be paid before the month ends
+  final int days; // until the end of the month, today included
+  int get free => left - reserved;
+
+  /// Whole pounds, rounded down so it never promises more than there is.
+  int get perDay => free <= 0 ? 0 : free ~/ days ~/ 100 * 100;
+}
+
+/// Money others owe the user is not counted before it arrives, and gold owed is not money.
+Plan planFor(AppData d, String today) {
+  final month = monthOf(today);
+  final end = monthEnd(month);
+  final coming = comingExpenses(d, end).fold(0, (a, x) => a + x.$1.amount);
+  return Plan(monthSummary(d, month).left, owedTotal(duesUntil(d, end)) + coming, daysBetween(today, end) + 1);
+}
+
 // ---------- alerts ----------
 enum AlertLevel { late, today, soon, budget, over }
 

@@ -5,26 +5,24 @@ import 'package:path_drawing/path_drawing.dart';
 import 'domain.dart';
 
 // ---------- colours ----------
-const brand = Color(0xff1b2a9e);
-const unlit = Color(0xff3a49bd);
-const mist = Color(0xffc9cff2);
-const turq = Color(0xff3fd0c9);
-const goldColor = Color(0xfff7c04a);
-const coral = Color(0xffff6a4a);
-const night = Color(0xff0e1546);
-const seaTeal = Color(0xff35c4bd);
+const brand = Color(0xff14342b);
+const green = Color(0xff12a36d);
+const mint = Color(0xff8fcdb4);
+const goldColor = Color(0xfff5b547);
+const coral = Color(0xfff0603a);
+const night = Color(0xff12241e);
 
 class Palette {
-  const Palette(this.bg, this.panel, this.line, this.off, this.ink, this.soft, this.blue, this.action, this.teal, this.bad, this.discIn, this.discWarn);
+  const Palette(this.bg, this.panel, this.line, this.off, this.ink, this.soft, this.blue, this.action, this.teal, this.bad, this.discIn, this.discWarn, this.spent);
   static const light = Palette(
-    Color(0xffffffff), Color(0xffeef0fb), Color(0xffe1e5f5), Color(0xffccd2ee), Color(0xff0e1546), Color(0xff555c85), //
-    Color(0xff1b2a9e), Color(0xff1b2a9e), Color(0xff0b6f73), Color(0xffb3341a), Color(0xffd9f5f3), Color(0xffffe1d9),
+    Color(0xffffffff), Color(0xfff1f5f3), Color(0xffe3eae6), Color(0xffd3ded8), Color(0xff12241e), Color(0xff55665f), //
+    Color(0xff0c7f54), Color(0xff0c7f54), Color(0xff0c7f54), Color(0xffb3341a), Color(0xffd8f1e5), Color(0xffffe1d9), Color(0xff14342b),
   );
   static const dark = Palette(
-    Color(0xff0b1030), Color(0xff18204d), Color(0xff28316a), Color(0xff343e7d), Color(0xffeef0ff), Color(0xffaab1d9), //
-    Color(0xff8493ff), Color(0xff3d4fd6), Color(0xff5fdcd5), Color(0xffff9a80), Color(0xff12494f), Color(0xff5b2a26),
+    Color(0xff0c1512), Color(0xff17231e), Color(0xff263730), Color(0xff34493f), Color(0xffecf5f0), Color(0xffa3b5ad), //
+    Color(0xff5bd3a0), Color(0xff0f7f55), Color(0xff5bd3a0), Color(0xffff9a80), Color(0xff14402f), Color(0xff57291f), Color(0xffc3d3cb),
   );
-  final Color bg, panel, line, off, ink, soft, blue, action, teal, bad, discIn, discWarn;
+  final Color bg, panel, line, off, ink, soft, blue, action, teal, bad, discIn, discWarn, spent;
 }
 
 extension Look on BuildContext {
@@ -595,7 +593,7 @@ Future<void> openSheet(BuildContext context, Widget sheet) => showModalBottomShe
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: context.c.bg,
-  barrierColor: const Color(0x99080c32),
+  barrierColor: const Color(0x99081410),
   shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
   builder: (_) => sheet,
 );

@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:masareef/domain.dart';
-import 'package:masareef/look.dart';
 import 'package:masareef/main.dart';
 import 'package:masareef/reminders.dart';
 import 'package:masareef/store.dart';
@@ -63,7 +62,8 @@ void main() {
     await tap(t, 'سجّل المصروف');
     expect(find.textContaining('عدّيت ميزانية مواصلات'), findsOneWidget);
     expect(monthSummary(store.data, '2026-02').left, 884950);
-    expect(find.text(ltr('8,849.50')), findsOneWidget);
+    expect(find.textContaining('8,849.50'), findsWidgets);
+    expect(find.textContaining('465'), findsOneWidget); // a day, for 19 days
     await tap(t, 'تراجع');
     expect(store.data.txs.length, 1);
   });
@@ -117,7 +117,7 @@ void main() {
     testWidgets('every screen fits ${size.width.toInt()} wide with text at $text', (t) async {
       await open(t, sample: true, size: size, text: text);
       for (final name in ['كل الحركات', 'الميزانية', 'البنود المتكررة', 'عليك وليك', 'السلف', 'الادخار', 'الرئيسية']) {
-        await tap(t, name, last: name == 'الرئيسية');
+        await tap(t, name, last: name == 'الرئيسية' || name == 'الميزانية');
       }
       for (final name in ['التنبيهات', 'الإعدادات']) {
         await tap(t, find.bySemanticsLabel(RegExp('^$name')));

@@ -60,4 +60,23 @@ void main() {
     final d = AppData(recurring: [Recurring(id: 'r', income: true, amount: 5, category: 'x', start: '2026-01-31')]);
     expect(applyRecurring(d, '2026-03-01', gone: {'r-2026-01-31'}).txs.map((t) => t.date), ['2026-02-28']);
   });
+
+  test('what is free to spend keeps back everything still to be paid this month', () {
+    final d = AppData(
+      txs: [Tx(id: 'a', income: true, amount: 1000000, date: '2026-02-01', category: 'x')],
+      recurring: [
+        Recurring(id: 'rent', income: false, amount: 200000, category: 'x', start: '2026-01-25', done: 1),
+        Recurring(id: 'pay', income: true, amount: 900000, category: 'x', start: '2026-01-27', done: 1),
+      ],
+      installments: [Installment(id: 'i', name: 'i', amount: 50000, count: 5, firstDue: '2026-01-15')], // one late, one coming
+      loans: [
+        Loan(id: 'gold', mine: true, person: 'x', karat: 21, amount: 5000, date: '2026-01-01', due: '2026-02-20'),
+        Loan(id: 'lent', mine: false, person: 'x', karat: 0, amount: 70000, date: '2026-01-01', due: '2026-02-20'),
+      ],
+    );
+    final p = planFor(d, '2026-02-10');
+    expect((p.left, p.reserved, p.free, p.days, p.perDay), (1000000, 300000, 700000, 19, 36800));
+    expect(planFor(d, '2026-02-28').days, 1);
+    expect(planFor(const AppData(), '2026-02-10').perDay, 0);
+  });
 }

@@ -163,7 +163,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ],
       );
       final dark = switch (screen) {
-        Screen.home || Screen.loans => true,
+        Screen.loans => true,
         Screen.savings => false,
         _ => Theme.of(context).brightness == Brightness.dark,
       };
@@ -235,10 +235,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 onTap: () => openEntry(context, store),
                 label: 'حركة جديدة',
                 radius: 29,
-                color: c.action,
-                child: const SizedBox.square(
+                color: c.ink,
+                child: SizedBox.square(
                   dimension: 58,
-                  child: Center(child: PicIcon(Pic.plus, size: 28, stroke: 2.2, color: Colors.white)),
+                  child: Center(child: PicIcon(Pic.plus, size: 28, stroke: 2.2, color: c.bg)),
                 ),
               ),
             ),

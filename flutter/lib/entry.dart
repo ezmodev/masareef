@@ -89,7 +89,7 @@ class _EntryScreenState extends State<EntryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final color = income ? const Color(0xff0b6f73) : brand;
+    final color = income ? const Color(0xff0c7f54) : brand;
     final c = context.c;
     return AnnotatedRegion(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
@@ -154,7 +154,7 @@ class _EntryScreenState extends State<EntryScreen> {
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(color: const Color(0x57080e46), borderRadius: BorderRadius.circular(16)),
+              decoration: BoxDecoration(color: const Color(0x57040f0b), borderRadius: BorderRadius.circular(16)),
               child: Row(
                 spacing: 4,
                 children: [
