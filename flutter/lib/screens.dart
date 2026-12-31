@@ -439,7 +439,7 @@ class _ListScreenState extends State<ListScreen> {
     final Shell(:data, :month, :store) = widget.s;
     final q = search.text.trim();
     // A search looks through every month; without one the list shows the chosen month.
-    final list = _newestFirst(data.txs.where((t) => (q == '' ? t.date.startsWith(month) : t.category.contains(q) || t.note.contains(q)) && (income == null || t.income == income)));
+    final list = _newestFirst(data.txs.where((t) => (q == '' ? t.date.startsWith(month) : matchesSearch(t, q)) && (income == null || t.income == income)));
     final total = list.fold(0, (a, t) => a + (t.income ? t.amount : -t.amount));
     final cats = q != '' || income == true ? <(String, int)>[] : byCategory(data, month);
     return Scroll(

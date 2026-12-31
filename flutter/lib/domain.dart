@@ -600,6 +600,25 @@ BudgetLine? budgetAtRisk(AppData d, String today) {
   return risky.firstOrNull;
 }
 
+// ---------- search ----------
+/// Normalises common Arabic spelling variations and Latin case so search feels forgiving.
+String normalizeSearch(String text) => text
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp('[\u064b-\u065f\u0670]'), '') // tashkeel / harakat + superscript alef
+    .replaceAll('\u0640', '') // tatweel
+    .replaceAll(RegExp('[أإآٱ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي')
+    .replaceAll('ؤ', 'و')
+    .replaceAll('ئ', 'ي');
+
+bool matchesSearch(Tx tx, String query) {
+  final q = normalizeSearch(query);
+  if (q.isEmpty) return true;
+  return normalizeSearch(tx.category).contains(q) || normalizeSearch(tx.note).contains(q);
+}
+
 // ---------- alerts ----------
 enum AlertLevel { late, today, soon, budget, over }
 

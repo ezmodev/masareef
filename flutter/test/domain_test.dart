@@ -61,6 +61,31 @@ void main() {
     expect(applyRecurring(d, '2026-03-01', gone: {'r-2026-01-31'}).txs.map((t) => t.date), ['2026-02-28']);
   });
 
+  test('normalizes Arabic spelling variations and Latin case in search', () {
+    final food = Tx(id: 't1', income: false, amount: 100, date: '2026-02-01', category: 'أكل وبقالة', note: 'شُغل وقهوة');
+    final rent = Tx(id: 't2', income: false, amount: 200, date: '2026-02-01', category: 'سكن وإيجار', note: 'مستشفى');
+    final coffee = Tx(id: 't3', income: false, amount: 50, date: '2026-02-01', category: 'خروجات', note: 'Café / شاي');
+    expect(normalizeSearch(' أِإآٱـةىؤئ '), 'ااااهيوي');
+    expect(matchesSearch(food, 'اكل'), isTrue);
+    expect(matchesSearch(food, 'بقاله'), isTrue);
+    expect(matchesSearch(food, 'شغل'), isTrue);
+    expect(matchesSearch(food, 'قهوه'), isTrue);
+    expect(matchesSearch(rent, 'ايجار'), isTrue);
+    expect(matchesSearch(rent, 'مستشفي'), isTrue);
+    expect(matchesSearch(coffee, 'café'), isTrue);
+    expect(matchesSearch(coffee, ''), isTrue);
+    expect(matchesSearch(food, 'بنزين'), isFalse);
+  });
+
+  test('opens a legacy backup without pool and keeps it valid', () {
+    final raw = jsonDecode(File('test/sample.json').readAsStringSync()) as Json;
+    expect(raw.containsKey('pool'), isFalse);
+    final loaded = AppData.fromJson(raw);
+    expect(loaded.pool, 0);
+    expect(loaded.txs, isNotEmpty);
+    expect(AppData.fromJson(jsonDecode(jsonEncode(loaded.toJson()))).toJson(), loaded.toJson());
+  });
+
   group('the plan', () {
     Tx tx(String id, int amount, String date, {bool income = false, String category = 'أكل'}) => Tx(id: id, income: income, amount: amount, date: date, category: category);
     final d = AppData(

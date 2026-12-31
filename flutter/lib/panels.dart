@@ -98,6 +98,7 @@ class SettingsPanel extends StatefulWidget {
 class _SettingsPanelState extends State<SettingsPanel> {
   String message = '';
   bool wiping = false;
+  AppData? pendingRestore;
   Store get store => widget.store;
 
   Future<void> export() async {
@@ -120,6 +121,13 @@ class _SettingsPanelState extends State<SettingsPanel> {
       if (file == null) return;
       final next = AppData.fromJson(jsonDecode(await file.readAsString()));
       if (!mounted) return;
+      if (store.syncing) {
+        setState(() {
+          pendingRestore = next;
+          message = '';
+        });
+        return;
+      }
       Navigator.pop(context);
       store.update((_) => next, 'رجعت بيانات النسخة الاحتياطية');
     } catch (e) {
@@ -161,11 +169,25 @@ class _SettingsPanelState extends State<SettingsPanel> {
         ),
         const Heading('النسخة الاحتياطية'),
         const Soft('تقدر كمان تطلع ملف بكل بياناتك، أو ترجع نسخة من التطبيق ده أو من نسخة الويب القديمة. الاسترجاع بيحل محل البيانات الموجودة.'),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [Btn('طلّع نسخة', export, kind: Kind.secondary), Btn('استرجاع من ملف', restore, kind: Kind.secondary)],
-        ),
+        if (pendingRestore case final next?) ...[
+          const Soft('المزامنة شغالة، فالاسترجاع هيوصل لدرايف ولكل أجهزتك ويحل محل البيانات الموجودة. لو عايز ترجعها هنا بس، فك الربط الأول.'),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              Btn('أيوه، استرجع النسخة', () {
+                Navigator.pop(context);
+                store.update((_) => next, 'رجعت بيانات النسخة الاحتياطية');
+              }, kind: Kind.danger),
+              Btn('لا', () => setState(() => pendingRestore = null), kind: Kind.secondary),
+            ],
+          ),
+        ] else
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [Btn('طلّع نسخة', export, kind: Kind.secondary), Btn('استرجاع من ملف', restore, kind: Kind.secondary)],
+          ),
         if (message != '') Semantics(liveRegion: true, child: Soft(message)),
         const Heading('مسح البيانات'),
         if (wiping) ...[
