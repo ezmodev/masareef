@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'domain.dart';
 import 'drive.dart';
+import 'old_app.dart';
 import 'sync.dart';
 
 enum SyncState { off, busy, done, offline, signIn, failed, damaged }
@@ -32,7 +33,7 @@ class Toast {
 }
 
 class Store extends ChangeNotifier {
-  Store({Disk? disk, Remote? remote, DateTime Function()? clock}) : _disk = disk ?? PrefsDisk(), remote = remote ?? Drive(), _clock = clock ?? DateTime.now;
+  Store({Disk? disk, Remote? remote, DateTime Function()? clock, this.oldApp = readOldApp}) : _disk = disk ?? PrefsDisk(), remote = remote ?? Drive(), _clock = clock ?? DateTime.now;
 
   static const _copyKey = 'copy', _damagedKey = 'damaged', _syncKey = 'sync';
   static const _automatic = 1; // older than any change a person makes, so it never replaces one
@@ -40,6 +41,7 @@ class Store extends ChangeNotifier {
   final Disk _disk;
   final Remote remote;
   final DateTime Function() _clock;
+  final String? Function() oldApp;
 
   var _copy = const Copy(AppData(), {});
   AppData get data => _copy.data;
@@ -64,6 +66,14 @@ class Store extends ChangeNotifier {
       } on FormatException {
         damaged = true;
         await _disk.set(_damagedKey, text); // keep the original before anything overwrites it
+      }
+    } else if (oldApp() case final old?) {
+      // First start beside the first web app: begin with a copy of what is there.
+      try {
+        final data = AppData.fromJson(jsonDecode(old));
+        _set(Copy(data, stamp({}, changes(const AppData(), data).keys, _clock().millisecondsSinceEpoch)));
+      } on FormatException catch (e) {
+        debugPrint('$e');
       }
     }
     // After damage, the copy in Drive is still good: merging it in brings everything back.

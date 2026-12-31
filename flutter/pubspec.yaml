@@ -21,6 +21,7 @@ dependencies:
   timezone: ^0.11.2
   cupertino_ui: ^1.1.8
   intl: ^0.20.3
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:

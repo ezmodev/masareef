@@ -137,6 +137,20 @@ void main() {
     expect(drive.files['x'], '{"format":2}');
   });
 
+  test('the first start copies the old web app once', () async {
+    final disk = MemoryDisk();
+    Store start() => Store(disk: disk, remote: drive, clock: () => now, oldApp: webBackup);
+    final first = start();
+    await first.load();
+    expect(first.data.loans.length, 3);
+    first.update((d) => d.change(loans: []));
+    await first.flush();
+    final again = start();
+    await again.load();
+    expect(again.data.loans, isEmpty);
+    expect(again.data.txs, isNotEmpty);
+  });
+
   test('offline changes are saved and sent later', () async {
     final disk = MemoryDisk();
     final phone = await device(disk);
