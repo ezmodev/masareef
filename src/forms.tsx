@@ -1,26 +1,28 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import {
-  addMonths, amountToInput, categoriesFor, isDay, loanLeft, MAX_INSTALLMENTS, paidCount, parseAmount,
-  type Installment, type Loan, type LoanDir, type State, type Tx, type TxType,
+  addMonths, amountToInput, categoriesFor, goalSaved, gramsToInput, isDay, KARATS, loanLeft, MAX_INSTALLMENTS, monthSummary, nextDate, paidCount, parseAmount, parseGrams,
+  type Goal, type GoldItem, type Installment, type Karat, type Loan, type LoanDir, type Recurring, type State,
 } from './domain'
-import { dayFull, money } from './format'
+import { amountText, dayFull, money, monthName } from './format'
+import { drop, edit, newId, put } from './records'
 import type { Update } from './store'
-import { Field, Segments, Sheet } from './ui'
+import { Field, Money, Segments, Sheet } from './ui'
 
-const NEW = '\u0000new'
 const BAD_AMOUNT = 'اكتب مبلغ صحيح، زي 250 أو 99.50'
+const BAD_WEIGHT = 'اكتب وزن صحيح، زي 5 أو 4.25'
 const BAD_DATE = 'اختار تاريخ صحيح'
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
-/** Replaces the record with the same id, or adds it at the end. */
-const put = <T extends { id: string }>(xs: T[], x: T) => (xs.some((o) => o.id === x.id) ? xs.map((o) => (o.id === x.id ? x : o)) : [...xs, x])
-const drop = <T extends { id: string }>(xs: T[], id: string) => xs.filter((o) => o.id !== id)
+const amountError = (karat: Karat | 0) => (karat ? BAD_WEIGHT : BAD_AMOUNT)
+const readAmount = (text: string, karat: Karat | 0) => (karat ? parseGrams(text) : parseAmount(text))
+const showAmount = (n: number, karat: Karat | 0) => (karat ? gramsToInput(n) : amountToInput(n))
+/** An empty field means zero; null means the text is wrong. */
+const readOptional = (text: string) => (text.trim() === '' || /^[0٠]$/.test(text.trim()) ? 0 : parseAmount(text))
 
 const readCount = (s: string) => {
   const p = s.trim() === '0' || s.trim() === '٠' ? 0 : parseAmount(s)
   return p !== null && p % 100 === 0 && p / 100 <= MAX_INSTALLMENTS ? p / 100 : null
 }
 
-interface Common {
+export interface Common {
   state: State
   update: Update
   today: string
@@ -58,76 +60,17 @@ const DateInput = ({ id, value, onChange }: { id: string; value: string; onChang
   <input id={id} type="date" value={value} onChange={(e) => onChange(e.target.value)} />
 )
 
-export function TxForm({ tx, type: startType = 'expense', state, update, today, onClose }: Common & { tx?: Tx; type?: TxType }) {
-  const [type, setType] = useState<TxType>(tx?.type ?? startType)
-  const [amount, setAmount] = useState(tx ? amountToInput(tx.amount) : '')
-  const [category, setCategory] = useState(tx?.category ?? '')
-  const [custom, setCustom] = useState('')
-  const [date, setDate] = useState(tx?.date ?? today)
-  const [note, setNote] = useState(tx?.note ?? '')
-  const [tried, setTried] = useState(false)
-  const value = parseAmount(amount)
-  const chosen = category === NEW ? custom.trim() : category
-
-  return (
-    <Sheet title={tx ? 'تعديل الحركة' : 'حركة جديدة'} onClose={onClose}>
-      <Form
-        onSubmit={() => {
-          setTried(true)
-          if (value === null || !chosen || !isDay(date)) return
-          const next: Tx = { id: tx?.id ?? newId(), type, amount: value, date, category: chosen, note: note.trim() }
-          update((s) => ({ ...s, txs: put(s.txs, next) }), type === 'income' ? 'اتسجل الدخل' : 'اتسجل المصروف')
-          onClose()
-        }}
-        onDelete={
-          tx &&
-          (() => {
-            update((s) => ({ ...s, txs: drop(s.txs, tx.id) }), 'اتحذفت الحركة')
-            onClose()
-          })
-        }
-      >
-        <Segments
-          label="نوع الحركة"
-          value={type}
-          options={[['expense', 'مصروف'], ['income', 'دخل']]}
-          onChange={(t) => {
-            setType(t)
-            setCategory('')
-          }}
-        />
-        <Field label="المبلغ بالجنيه" error={tried && value === null ? BAD_AMOUNT : ''}>
-          <AmountInput id="tx-amount" value={amount} onChange={setAmount} focus={!tx} />
-        </Field>
-        <fieldset className="chips">
-          <legend>{type === 'income' ? 'مصدر الدخل' : 'البند'}</legend>
-          {categoriesFor(state, type).map((c) => (
-            <button key={c} type="button" aria-pressed={c === category} onClick={() => setCategory(c)}>
-              {c}
-            </button>
-          ))}
-          <button type="button" aria-pressed={category === NEW} onClick={() => setCategory(NEW)}>
-            + جديد
-          </button>
-          {tried && !chosen && <em role="alert">{type === 'income' ? 'اختار مصدر الدخل' : 'اختار البند'}</em>}
-        </fieldset>
-        {category === NEW && (
-          <Field label={type === 'income' ? 'اسم المصدر الجديد' : 'اسم البند الجديد'}>
-            <input id="tx-custom" value={custom} maxLength={40} autoFocus onChange={(e) => setCustom(e.target.value)} />
-          </Field>
-        )}
-        <div className="pair">
-          <Field label="التاريخ" error={tried && !isDay(date) ? BAD_DATE : ''}>
-            <DateInput id="tx-date" value={date} onChange={setDate} />
-          </Field>
-          <Field label="ملاحظة (اختياري)">
-            <input id="tx-note" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
-          </Field>
-        </div>
-      </Form>
-    </Sheet>
-  )
-}
+const KaratInput = ({ id, value, onChange }: { id: string; value: Karat; onChange: (k: Karat) => void }) => (
+  <Field label="العيار">
+    <select id={id} value={value} onChange={(e) => onChange(Number(e.target.value) as Karat)}>
+      {KARATS.map((k) => (
+        <option key={k} value={k}>
+          عيار {k}
+        </option>
+      ))}
+    </select>
+  </Field>
+)
 
 export function InstallmentForm({ item, update, today, onClose }: Common & { item?: Installment }) {
   const [name, setName] = useState(item?.name ?? '')
@@ -189,15 +132,16 @@ export function InstallmentForm({ item, update, today, onClose }: Common & { ite
 
 export function LoanForm({ loan, dir: startDir = 'borrowed', update, today, onClose }: Common & { loan?: Loan; dir?: LoanDir }) {
   const [dir, setDir] = useState<LoanDir>(loan?.dir ?? startDir)
+  const [karat, setKarat] = useState<Karat | 0>(loan?.karat ?? 0)
   const [person, setPerson] = useState(loan?.person ?? '')
-  const [amount, setAmount] = useState(loan ? amountToInput(loan.amount) : '')
+  const [amount, setAmount] = useState(loan ? showAmount(loan.amount, loan.karat) : '')
   const [date, setDate] = useState(loan?.date ?? today)
   const [due, setDue] = useState(loan?.due ?? '')
   const [note, setNote] = useState(loan?.note ?? '')
   const [tried, setTried] = useState(false)
-  const value = parseAmount(amount)
+  const value = readAmount(amount, karat)
   const repaid = loan ? loan.amount - loanLeft(loan) : 0
-  const amountBad = value === null ? BAD_AMOUNT : value < repaid ? `اتسدد منها ${money(repaid)} بالفعل` : ''
+  const amountBad = value === null ? amountError(karat) : value < repaid ? `اتسدد منها ${amountText(repaid, karat)} بالفعل` : ''
   const dueBad = due && !isDay(due) ? BAD_DATE : due && due < date ? 'معاد السداد قبل تاريخ السلفة' : ''
 
   return (
@@ -206,7 +150,7 @@ export function LoanForm({ loan, dir: startDir = 'borrowed', update, today, onCl
         onSubmit={() => {
           setTried(true)
           if (!person.trim() || value === null || amountBad || dueBad || !isDay(date)) return
-          const next: Loan = { id: loan?.id ?? newId(), dir, person: person.trim(), amount: value, date, due, note: note.trim(), payments: loan?.payments ?? [] }
+          const next: Loan = { id: loan?.id ?? newId(), dir, person: person.trim(), karat, amount: value, date, due, note: note.trim(), payments: loan?.payments ?? [] }
           update((s) => ({ ...s, loans: put(s.loans, next) }), 'اتحفظت السلفة')
           onClose()
         }}
@@ -222,9 +166,24 @@ export function LoanForm({ loan, dir: startDir = 'borrowed', update, today, onCl
         <Field label={dir === 'borrowed' ? 'استلفت من مين؟' : 'سلّفت مين؟'} error={tried && !person.trim() ? 'اكتب الاسم' : ''}>
           <input id="loan-person" value={person} maxLength={60} autoFocus={!loan} onChange={(e) => setPerson(e.target.value)} />
         </Field>
-        <Field label="المبلغ بالجنيه" error={tried ? amountBad : ''}>
-          <AmountInput id="loan-amount" value={amount} onChange={setAmount} />
-        </Field>
+        {/* Money and gold cannot be swapped once there are payments in one of them. */}
+        {!loan?.payments.length && (
+          <Segments
+            label="السلفة فلوس ولا دهب"
+            value={karat ? 'gold' : 'money'}
+            options={[['money', 'فلوس'], ['gold', 'دهب']]}
+            onChange={(v) => {
+              setKarat(v === 'gold' ? karat || 21 : 0)
+              setAmount('')
+            }}
+          />
+        )}
+        <div className="pair">
+          <Field label={karat ? 'الوزن بالجرام' : 'المبلغ بالجنيه'} error={tried ? amountBad : ''}>
+            <AmountInput id="loan-amount" value={amount} onChange={setAmount} />
+          </Field>
+          {karat !== 0 && <KaratInput id="loan-karat" value={karat} onChange={setKarat} />}
+        </div>
         <div className="pair">
           <Field label="تاريخ السلفة" error={tried && !isDay(date) ? BAD_DATE : ''}>
             <DateInput id="loan-date" value={date} onChange={setDate} />
@@ -245,11 +204,12 @@ export function LoanForm({ loan, dir: startDir = 'borrowed', update, today, onCl
 export function PayForm({ target, update, today, onClose }: Common & { target: { installment: Installment } | { loan: Loan } }) {
   const loan = 'loan' in target ? target.loan : null
   const inst = 'installment' in target ? target.installment : null
-  const [amount, setAmount] = useState(amountToInput(loan ? loanLeft(loan) : inst!.amount))
+  const [amount, setAmount] = useState(loan ? showAmount(loanLeft(loan), loan.karat) : amountToInput(inst!.amount))
+  const karat = loan?.karat ?? 0
   const [date, setDate] = useState(today)
   const [tried, setTried] = useState(false)
-  const value = parseAmount(amount)
-  const bad = value === null ? BAD_AMOUNT : loan && value > loanLeft(loan) ? `الباقي ${money(loanLeft(loan))} بس` : ''
+  const value = readAmount(amount, karat)
+  const bad = value === null ? amountError(karat) : loan && value > loanLeft(loan) ? `الباقي ${amountText(loanLeft(loan), karat)} بس` : ''
   const title = inst ? `دفع قسط ${inst.name}` : loan!.dir === 'borrowed' ? `سداد لـ ${loan!.person}` : `استلام من ${loan!.person}`
 
   return (
@@ -263,8 +223,8 @@ export function PayForm({ target, update, today, onClose }: Common & { target: {
           update(
             (s) =>
               inst
-                ? { ...s, installments: s.installments.map((i) => (i.id === inst.id && paidCount(i) < i.count ? add(i) : i)) }
-                : { ...s, loans: s.loans.map((l) => (l.id === loan!.id && value <= loanLeft(l) ? add(l) : l)) },
+                ? { ...s, installments: edit(s.installments, inst.id, (i) => (paidCount(i) < i.count ? add(i) : i)) }
+                : { ...s, loans: edit(s.loans, loan!.id, (l) => (value <= loanLeft(l) ? add(l) : l)) },
             'اتسجلت الدفعة',
           )
           onClose()
@@ -276,7 +236,7 @@ export function PayForm({ target, update, today, onClose }: Common & { target: {
           </p>
         )}
         <div className="pair">
-          <Field label="المبلغ بالجنيه" error={tried ? bad : ''}>
+          <Field label={karat ? 'الوزن بالجرام' : 'المبلغ بالجنيه'} error={tried ? bad : ''}>
             <AmountInput id="pay-amount" value={amount} onChange={setAmount} />
           </Field>
           <Field label="التاريخ" error={tried && !isDay(date) ? BAD_DATE : ''}>
@@ -284,6 +244,293 @@ export function PayForm({ target, update, today, onClose }: Common & { target: {
           </Field>
         </div>
       </Form>
+    </Sheet>
+  )
+}
+
+export function BudgetForm({ category: start, state, update, onClose }: Common & { category?: string }) {
+  const old = state.budgets.find((b) => b.category === start)
+  const free = categoriesFor(state, 'expense').filter((c) => !state.budgets.some((b) => b.category === c))
+  const [category, setCategory] = useState(start ?? '')
+  const [custom, setCustom] = useState('')
+  const [amount, setAmount] = useState(old ? amountToInput(old.amount) : '')
+  const [tried, setTried] = useState(false)
+  const value = parseAmount(amount)
+  const chosen = category || custom.trim()
+  const taken = !old && state.budgets.some((b) => b.category === chosen)
+
+  return (
+    <Sheet title={old ? `ميزانية ${old.category}` : 'ميزانية لبند'} onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (value === null || !chosen || taken) return
+          const next = { category: chosen, amount: value }
+          update((s) => ({ ...s, budgets: s.budgets.some((b) => b.category === chosen) ? s.budgets.map((b) => (b.category === chosen ? next : b)) : [...s.budgets, next] }), 'اتحفظت الميزانية')
+          onClose()
+        }}
+        onDelete={
+          old &&
+          (() => {
+            update((s) => ({ ...s, budgets: s.budgets.filter((b) => b.category !== old.category) }), 'اتشالت الميزانية')
+            onClose()
+          })
+        }
+      >
+        {!old && (
+          <fieldset className="chips">
+            <legend>البند</legend>
+            {free.map((c) => (
+              <button key={c} type="button" aria-pressed={c === category} onClick={() => setCategory(c === category ? '' : c)}>
+                {c}
+              </button>
+            ))}
+            {!category && <input id="budget-custom" aria-label="بند جديد" placeholder="أو اكتب بند جديد" maxLength={40} value={custom} onChange={(e) => setCustom(e.target.value)} />}
+            {tried && (!chosen || taken) && <em role="alert">{taken ? 'البند ده ليه ميزانية بالفعل' : 'اختار البند'}</em>}
+          </fieldset>
+        )}
+        <Field label="أقصى مبلغ في الشهر" error={tried && value === null ? BAD_AMOUNT : ''}>
+          <AmountInput id="budget-amount" value={amount} onChange={setAmount} focus={!!old} />
+        </Field>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function RecurringForm({ rule, update, today, onClose }: Common & { rule: Recurring }) {
+  const [amount, setAmount] = useState(amountToInput(rule.amount))
+  const [next, setNext] = useState(nextDate(rule))
+  const [tried, setTried] = useState(false)
+  const value = parseAmount(amount)
+  const dateBad = !isDay(next) ? BAD_DATE : next <= today ? 'اختار يوم بعد النهارده' : ''
+
+  return (
+    <Sheet title={rule.category} onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (value === null || dateBad) return
+          update(
+            (s) => ({ ...s, recurring: edit(s.recurring, rule.id, (r) => ({ ...r, amount: value, ...(next === nextDate(r) ? {} : { start: next, done: 0 }) })) }),
+            'اتحفظ البند المتكرر',
+          )
+          onClose()
+        }}
+        onDelete={() => {
+          update((s) => ({ ...s, recurring: drop(s.recurring, rule.id) }), 'وقف التكرار')
+          onClose()
+        }}
+      >
+        <p className="note">التعديل بيبدأ من المرة الجاية، والحركات اللي اتسجلت قبل كده زي ما هي.</p>
+        <div className="pair">
+          <Field label="المبلغ بالجنيه" error={tried && value === null ? BAD_AMOUNT : ''}>
+            <AmountInput id="rule-amount" value={amount} onChange={setAmount} />
+          </Field>
+          <Field label="المرة الجاية" error={tried ? dateBad : ''}>
+            <DateInput id="rule-next" value={next} onChange={setNext} />
+          </Field>
+        </div>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function GoalForm({ goal, update, onClose }: Common & { goal?: Goal }) {
+  const [name, setName] = useState(goal?.name ?? '')
+  const [target, setTarget] = useState(goal?.target ? amountToInput(goal.target) : '')
+  const [opening, setOpening] = useState(goal?.opening ? amountToInput(goal.opening) : '')
+  const [tried, setTried] = useState(false)
+  const t = readOptional(target)
+  const o = readOptional(opening)
+  const openingBad = o === null ? BAD_AMOUNT : goal && goalSaved({ ...goal, opening: o }) < 0 ? 'أقل من اللي اتسحب من الهدف' : ''
+
+  return (
+    <Sheet title={goal ? 'تعديل الهدف' : 'ادخار فلوس'} onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (!name.trim() || t === null || o === null || openingBad) return
+          update((s) => ({ ...s, goals: put(s.goals, { id: goal?.id ?? newId(), name: name.trim(), target: t, opening: o, moves: goal?.moves ?? [] }) }), 'اتحفظ الهدف')
+          onClose()
+        }}
+        onDelete={
+          goal &&
+          (() => {
+            update((s) => ({ ...s, goals: drop(s.goals, goal.id) }), 'اتحذف الهدف وحركاته')
+            onClose()
+          })
+        }
+      >
+        <Field label="بتحوّش لإيه؟" error={tried && !name.trim() ? 'اكتب اسم للهدف' : ''}>
+          <input id="goal-name" value={name} maxLength={60} placeholder="طوارئ، المصيف، عربية" autoFocus={!goal} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <div className="pair">
+          <Field label="عايز توصل لكام؟ (اختياري)" error={tried && t === null ? BAD_AMOUNT : ''}>
+            <AmountInput id="goal-target" value={target} onChange={setTarget} />
+          </Field>
+          <Field label="معاك منه كام دلوقتي؟" hint="مش هيتخصم من الشهر" error={tried ? openingBad : ''}>
+            <AmountInput id="goal-opening" value={opening} onChange={setOpening} />
+          </Field>
+        </div>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function MoveForm({ goal, update, today, onClose }: Common & { goal: Goal }) {
+  const [dir, setDir] = useState<'in' | 'out'>('in')
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(today)
+  const [tried, setTried] = useState(false)
+  const value = parseAmount(amount)
+  const saved = goalSaved(goal)
+  const bad = value === null ? BAD_AMOUNT : dir === 'out' && value > saved ? `فيه ${money(saved)} بس` : ''
+
+  return (
+    <Sheet title={goal.name} onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (value === null || bad || !isDay(date)) return
+          update((s) => ({ ...s, goals: edit(s.goals, goal.id, (g) => ({ ...g, moves: [...g.moves, { amount: value, date, dir }] })) }), dir === 'in' ? 'اتضاف للادخار' : 'اتسحب من الادخار')
+          onClose()
+        }}
+      >
+        <Segments label="إيداع أو سحب" value={dir} options={[['in', 'حوّشت'], ['out', 'سحبت']]} onChange={setDir} />
+        <div className="pair">
+          <Field label="المبلغ بالجنيه" hint={dir === 'in' ? 'هيتخصم من الباقي في الشهر' : 'هيرجع للباقي في الشهر'} error={tried ? bad : ''}>
+            <AmountInput id="move-amount" value={amount} onChange={setAmount} focus />
+          </Field>
+          <Field label="التاريخ" error={tried && !isDay(date) ? BAD_DATE : ''}>
+            <DateInput id="move-date" value={date} onChange={setDate} />
+          </Field>
+        </div>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function GoldForm({ item, update, today, onClose }: Common & { item?: GoldItem }) {
+  const [name, setName] = useState(item?.name ?? '')
+  const [weight, setWeight] = useState(item ? gramsToInput(item.mg) : '')
+  const [karat, setKarat] = useState<Karat>(item?.karat ?? 21)
+  const [paid, setPaid] = useState(item?.paid ? amountToInput(item.paid) : '')
+  const [date, setDate] = useState(item?.date ?? today)
+  const [tried, setTried] = useState(false)
+  const mg = parseGrams(weight)
+  const cost = readOptional(paid)
+
+  return (
+    <Sheet title={item ? 'تعديل الدهب' : 'ادخار دهب'} onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (!name.trim() || mg === null || cost === null || !isDay(date)) return
+          update((s) => ({ ...s, gold: put(s.gold, { id: item?.id ?? newId(), name: name.trim(), mg, karat, date, paid: cost, sold: item?.sold ?? null }) }), 'اتحفظ الدهب')
+          onClose()
+        }}
+        onDelete={
+          item &&
+          (() => {
+            update((s) => ({ ...s, gold: drop(s.gold, item.id) }), 'اتحذف الدهب')
+            onClose()
+          })
+        }
+      >
+        <Field label="إيه هو؟" error={tried && !name.trim() ? 'اكتب اسم، زي سبيكة أو غوايش' : ''}>
+          <input id="gold-name" value={name} maxLength={60} placeholder="سبيكة، غوايش، جنيه دهب" autoFocus={!item} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <div className="pair">
+          <Field label="الوزن بالجرام" error={tried && mg === null ? BAD_WEIGHT : ''}>
+            <AmountInput id="gold-weight" value={weight} onChange={setWeight} />
+          </Field>
+          <KaratInput id="gold-karat" value={karat} onChange={setKarat} />
+          <Field label="دفعت فيه كام؟" hint="سيبه فاضي لو عندك من زمان أو هدية. اللي تكتبه هيتخصم من شهر الشراء." error={tried && cost === null ? BAD_AMOUNT : ''}>
+            <AmountInput id="gold-paid" value={paid} onChange={setPaid} />
+          </Field>
+          <Field label="تاريخ الشراء" error={tried && !isDay(date) ? BAD_DATE : ''}>
+            <DateInput id="gold-date" value={date} onChange={setDate} />
+          </Field>
+        </div>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function SellForm({ item, update, today, onClose }: Common & { item: GoldItem }) {
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(today)
+  const [tried, setTried] = useState(false)
+  const value = parseAmount(amount)
+  return (
+    <Sheet title={`بيع ${item.name}`} onClose={onClose}>
+      <Form
+        save="تسجيل البيع"
+        onSubmit={() => {
+          setTried(true)
+          if (value === null || !isDay(date)) return
+          update((s) => ({ ...s, gold: edit(s.gold, item.id, (g) => ({ ...g, sold: { amount: value, date } })) }), 'اتسجل البيع')
+          onClose()
+        }}
+      >
+        <div className="pair">
+          <Field label="بعته بكام؟" hint="هيضاف للداخل في شهر البيع" error={tried && value === null ? BAD_AMOUNT : ''}>
+            <AmountInput id="sell-amount" value={amount} onChange={setAmount} focus />
+          </Field>
+          <Field label="التاريخ" error={tried && !isDay(date) ? BAD_DATE : ''}>
+            <DateInput id="sell-date" value={date} onChange={setDate} />
+          </Field>
+        </div>
+      </Form>
+    </Sheet>
+  )
+}
+
+export function PriceForm({ state, update, today, onClose }: Common) {
+  const [amount, setAmount] = useState(state.goldPrice ? amountToInput(state.goldPrice) : '')
+  const [tried, setTried] = useState(false)
+  const value = parseAmount(amount)
+  return (
+    <Sheet title="سعر الدهب" onClose={onClose}>
+      <Form
+        onSubmit={() => {
+          setTried(true)
+          if (value === null) return
+          update((s) => ({ ...s, goldPrice: value, goldPriceDate: today }), 'اتحدّث سعر الدهب')
+          onClose()
+        }}
+      >
+        <Field label="سعر جرام عيار 21 بالجنيه" hint="باقي العيارات بتتحسب منه. السعر مش بيتحدّث لوحده." error={tried && value === null ? BAD_AMOUNT : ''}>
+          <AmountInput id="gold-price" value={amount} onChange={setAmount} focus />
+        </Field>
+        {state.goldPriceDate && <p className="note">آخر تحديث {dayFull(state.goldPriceDate)}</p>}
+      </Form>
+    </Sheet>
+  )
+}
+
+/** Where the month's "in" and "out" totals come from. */
+export function MonthDetails({ state, month, onClose }: { state: State; month: string; onClose: () => void }) {
+  const s = monthSummary(state, month)
+  const lines = (title: string, total: number, rows: [string, number][]) => (
+    <>
+      <h3 className="sum">
+        {title} <Money value={total} />
+      </h3>
+      <ul className="breakdown">
+        {rows.filter(([, v]) => v > 0).map(([name, v]) => (
+          <li key={name}>
+            {name} <Money value={v} />
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+  return (
+    <Sheet title={monthName(month)} onClose={onClose}>
+      {lines('الداخل', s.cashIn, [['دخل', s.income], ['سلف استلفتها', s.borrowed], ['سلف رجعت ليك', s.repaidToMe], ['من الادخار وبيع الدهب', s.unsaved]])}
+      {lines('الخارج', s.cashOut, [['مصاريف', s.expenses], ['أقساط', s.installments], ['سلف سدّدتها', s.repaid], ['سلف سلّفتها', s.lent], ['ادخار وشراء دهب', s.saved]])}
+      <p className="note">سلف الدهب بالجرام مش داخلة في الحساب ده.</p>
     </Sheet>
   )
 }

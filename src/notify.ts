@@ -26,8 +26,8 @@ export async function announce(list: Alert[]) {
   const registration = await navigator.serviceWorker.getRegistration()
   if (!registration) return
   try {
+    await Promise.all(fresh.map((a) => registration.showNotification(alertText(a).title, { body: alertText(a).detail, tag: a.key, icon: './icon-192.png', lang: 'ar', dir: 'rtl' })))
     localStorage.setItem(SENT_KEY, JSON.stringify(list.map((a) => a.key)))
-    await Promise.all(fresh.map((a) => registration.showNotification('مصاريف', { body: alertText(a), tag: a.key, icon: './icon-192.png', lang: 'ar', dir: 'rtl' })))
   } catch {
     // The alert still shows inside the app.
   }

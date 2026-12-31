@@ -3,27 +3,31 @@ import { emptyState, parseState, type Alert, type Due } from './domain'
 import { alertText } from './format'
 import { askPermission, permission } from './notify'
 import type { Store } from './store'
-import { Field, Icon, Sheet } from './ui'
+import { categoryIcon, Disc, Field, Sheet } from './ui'
 
 const PREVIEW = import.meta.env.MODE === 'preview'
 
-export function AlertsPanel({ list, onPay, onClose }: { list: Alert[]; onPay: (d: Due) => void; onClose: () => void }) {
+export function AlertsPanel({ list, onPay, onBudget, onClose }: { list: Alert[]; onPay: (d: Due) => void; onBudget: () => void; onClose: () => void }) {
   const [allowed, setAllowed] = useState(permission)
   return (
     <Sheet title="التنبيهات" onClose={onClose}>
       {list.length ? (
-        <ul className="rows alerts">
-          {list.map((a) => (
-            <li key={a.key} className={a.level}>
-              <Icon name={a.due?.kind === 'installment' ? 'card' : a.due ? 'people' : 'bell'} />
-              <span className="grow">{alertText(a)}</span>
-              {a.due && (
-                <button type="button" className="small" onClick={() => onPay(a.due!)}>
-                  {a.due.kind === 'lent' ? 'استلمت' : 'دفعت'}
+        <ul className="rows">
+          {list.map((a) => {
+            const { title, detail } = alertText(a)
+            return (
+              <li key={a.key} className="with-action">
+                <Disc icon={a.level === 'budget' ? categoryIcon(a.title) : a.due?.kind === 'installment' ? 'phone' : a.due ? 'person' : 'budget'} tone={a.days <= 2 ? 'warn' : ''} />
+                <span className="grow">
+                  <strong>{title}</strong>
+                  <small>{detail}</small>
+                </span>
+                <button type="button" className="primary" onClick={() => (a.due ? onPay(a.due) : onBudget())}>
+                  {!a.due ? 'شوفها' : a.due.kind === 'lent' ? 'استلمت' : 'ادفع'}
                 </button>
-              )}
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <p className="quiet">مفيش حاجة مستحقة قريب.</p>
