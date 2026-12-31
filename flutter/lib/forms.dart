@@ -567,15 +567,16 @@ class _PlanFormState extends _FormState<PlanForm> {
     super.initState();
     final now = monthOf(store.today);
     // Half of what is left over is only a starting point to change.
-    start('amount', _shown(store.data.pool > 0 ? savingIn(store.data, now, now) : room > 0 ? room ~/ 2 ~/ 5000 * 5000 : 0));
+    start('amount', store.data.pool > 0 ? amountToInput(savingIn(store.data, now, now)) : _shown(room > 0 ? room ~/ 2 ~/ 5000 * 5000 : 0));
   }
 
   @override
   Widget build(BuildContext context) {
-    final value = _readOptional(text('amount'));
+    final blank = text('amount').trim() == ''; // zero has to be typed, so clearing the field never drops the savings
+    final value = blank ? null : _readOptional(text('amount'));
     final split = splitFor(store.data, store.today, saving: value ?? 0);
     final pool = (value ?? 0) + split.installments;
-    final bad = value == null ? _badAmount : (pool == 0 ? 'مفيش أقساط دلوقتي، اكتب مبلغ للادخار' : '');
+    final bad = blank ? 'اكتب مبلغ الادخار، أو 0' : value == null ? _badAmount : (pool == 0 ? 'مفيش أقساط دلوقتي، اكتب مبلغ للادخار' : '');
     return Sheet('تقسيمة الشهر', [
       amount(
         'amount',
