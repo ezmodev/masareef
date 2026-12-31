@@ -122,6 +122,21 @@ void main() {
     expect(find.text('ينفع'), findsOneWidget);
   });
 
+  testWidgets('a plan can start with no savings, but only when zero is typed', (t) async {
+    await open(t, sample: true);
+    await tap(t, 'الخطة');
+    await tap(t, 'اعمل خطتك');
+    await t.enterText(find.byType(TextField), '');
+    await tap(t, 'امشي على التقسيمة دي');
+    expect(find.text('اكتب مبلغ الادخار، أو 0'), findsOneWidget);
+    expect(store.data.pool, 0);
+    await t.enterText(find.byType(TextField), '0');
+    await tap(t, 'امشي على التقسيمة دي');
+    expect(store.data.pool, 215000);
+    await tap(t, 'غيّرها');
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '0');
+  });
+
   testWidgets('connecting Drive from the settings sends the data', (t) async {
     await open(t, sample: true);
     await tap(t, label('الإعدادات'));

@@ -567,18 +567,21 @@ class _PlanFormState extends _FormState<PlanForm> {
     super.initState();
     final now = monthOf(store.today);
     // Half of what is left over is only a starting point to change.
-    start('amount', _shown(store.data.pool > 0 ? savingIn(store.data, now, now) : room > 0 ? room ~/ 2 ~/ 5000 * 5000 : 0));
+    start('amount', store.data.pool > 0 ? amountToInput(savingIn(store.data, now, now)) : _shown(room > 0 ? room ~/ 2 ~/ 5000 * 5000 : 0));
   }
 
   @override
   Widget build(BuildContext context) {
-    final value = parseAmount(text('amount'));
+    final blank = text('amount').trim() == ''; // zero has to be typed, so clearing the field never drops the savings
+    final value = blank ? null : _readOptional(text('amount'));
     final split = splitFor(store.data, store.today, saving: value ?? 0);
+    final pool = (value ?? 0) + split.installments;
+    final bad = blank ? 'اكتب مبلغ الادخار، أو 0' : value == null ? _badAmount : (pool == 0 ? 'مفيش أقساط دلوقتي، اكتب مبلغ للادخار' : '');
     return Sheet('تقسيمة الشهر', [
       amount(
         'amount',
         'هتدخر كام كل شهر؟',
-        error: value == null ? _badAmount : '',
+        error: bad,
         hint: split.income == 0
             ? null
             : room > 0
@@ -586,9 +589,9 @@ class _PlanFormState extends _FormState<PlanForm> {
             : 'الأقساط والبيت واخدين الدخل كله',
       ),
       if (split.income == 0) const Soft('سجّل مرتبك كبند متكرر عشان التقسيمة تطلع من دخلك.', size: 15) else SplitBlocks(split),
-      Soft('${money((value ?? 0) + split.installments)} كل شهر للأقساط والادخار مع بعض. لما قسط يخلص، فلوسه تتحول للادخار.'),
+      Soft('${money(pool)} كل شهر للأقساط والادخار مع بعض. لما قسط يخلص، فلوسه تتحول للادخار.'),
       footer(
-        () => save(value != null, (d) => d.change(pool: value! + split.installments), 'اتحفظت الخطة'),
+        () => save(bad == '', (d) => d.change(pool: pool), 'اتحفظت الخطة'),
         text: 'امشي على التقسيمة دي',
         onDelete: store.data.pool == 0 ? null : () => save(true, (d) => d.change(pool: 0), 'اتلغت الخطة'),
       ),

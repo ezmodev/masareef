@@ -157,6 +157,30 @@ void main() {
     expect(a.merge(const Copy(AppData(), {})).data.pool, 5);
   });
 
+  test('every AppData field and setting round-trips through split and join', () {
+    final full = AppData(
+      txs: [tx('t1', 500, category: 'أكل')],
+      recurring: [Recurring(id: 'r1', income: true, amount: 1000, category: 'مرتب', note: 'n', start: '2026-01-01', done: 2)],
+      budgets: [Budget('أكل', 3000)],
+      goals: [Goal(id: 'g1', name: 'طوارئ', target: 5000, opening: 100, moves: [Payment(id: 'm1', amount: 250, date: '2026-02-01'), Payment(id: 'm2', amount: 50, date: '2026-02-02', out: true)])],
+      gold: [GoldItem(id: 'o1', name: 'سبيكة', mg: 5000, karat: 24, date: '2026-01-01', paid: 1000, sold: Payment(id: 's1', amount: 1200, date: '2026-02-03'))],
+      installments: [Installment(id: 'i1', name: 'موبايل', amount: 1000, count: 6, firstDue: '2026-01-10', paidBefore: 1, payments: [Payment(id: 'p1', amount: 1000, date: '2026-02-10')])],
+      loans: [Loan(id: 'l1', mine: true, person: 'x', karat: 21, amount: 4000, date: '2026-01-05', due: '2026-03-05', note: 'n', payments: [Payment(id: 'lp1', amount: 1000, date: '2026-02-05')])],
+      goldPrice: 600000,
+      goldPriceDate: '2026-02-10',
+      leadDays: 7,
+      pool: 450000,
+    );
+    // Guards rule 5: if a new top-level field is added to AppData, update split/join and this list.
+    expect(full.toJson().keys.toSet(), {
+      'version', 'txs', 'recurring', 'budgets', 'goals', 'gold', 'installments', 'loans', 'goldPrice', 'goldPriceDate', 'leadDays', 'pool',
+    });
+    final joined = join(split(full));
+    expect(joined.toJson(), full.toJson());
+    final merged = const Copy(AppData(), {}).merge(Copy(full, stamp({}, changes(const AppData(), full).keys, 10)));
+    expect(merged.data.toJson(), full.toJson());
+  });
+
   test('offline changes are saved and sent later', () async {
     final disk = MemoryDisk();
     final phone = await device(disk);

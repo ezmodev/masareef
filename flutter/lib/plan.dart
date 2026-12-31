@@ -118,7 +118,7 @@ class PlanScreen extends StatelessWidget {
             ),
           ),
           _Year(data, months),
-          if (planFor(data, today).toSave > 0) SaveCard(s),
+          if (planFor(data, today).toSave > 0 && monthSummary(data, now).income > 0) SaveCard(s),
           if (open.isNotEmpty)
             Rows([
               for (final i in open)
